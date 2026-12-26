@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SafeSpace · You don't have to carry it all alone</title>
+<meta name="description" content="Confidential, judgment-free 1:1 active listening and anonymous venting in English, Telugu, Tamil, Hindi and Kannada.">
+<meta name="theme-color" content="#F9F7F4">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%235F7A61'/><circle cx='16' cy='16' r='6' fill='%23F9F7F4'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Noto+Sans+Telugu:wght@400;600&family=Noto+Sans+Tamil:wght@400;600&family=Noto+Sans+Devanagari:wght@400;600&family=Noto+Sans+Kannada:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav" id="top">
+  <div class="nav-inner">
+    <a href="#home" class="brand" aria-label="SafeSpace home"><span class="brand-dot"></span>SafeSpace</a>
+    <nav class="nav-links" id="navLinks" aria-label="Main">
+      <a href="#how" data-i18n="nav.how">How It Works</a>
+      <a href="#book" data-i18n="nav.book">Book a Session</a>
+      <a href="#share" data-i18n="nav.share">Share Privately</a>
+      <a href="#journal" data-i18n="nav.journal">Journal</a>
+      <a href="#about" data-i18n="nav.about">About & FAQ</a>
+      <a href="#check" data-i18n="nav.check">Check Booking</a>
+      <a href="#crisis" class="crisis-link" data-i18n="nav.crisis">Crisis Help</a>
+    </nav>
+    <div class="nav-tools">
+      <label class="sr" for="langSelect">Language</label>
+      <select id="langSelect" class="lang-select" aria-label="Language"></select>
+      <button class="icon-btn" id="themeToggle" type="button" aria-label="Switch to Evening Calm" title="Light / Evening Calm">
+        <svg class="i-moon" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M21 14.5A8.5 8.5 0 0 1 9.5 3a8.5 8.5 0 1 0 11.5 11.5Z"/></svg>
+        <svg class="i-sun" viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g></svg>
+      </button>
+      <a href="#share" class="btn btn-primary btn-sm nav-cta" data-i18n="nav.start">Start Talking</a>
+      <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="navLinks">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="demo-banner" id="demoBanner" hidden>Demo mode: data is saved in this browser only. Add your Firebase keys in <code>config.js</code> to go live.</div>
+</header>
+
+<main id="main">
+
+<!-- SCREEN 1: HOME -->
+<section class="screen" data-screen="home">
+  <div class="hero container">
+    <div class="hero-text">
+      <h1 data-i18n="hero.title">You don't have to carry it all alone.</h1>
+      <p class="lead" data-i18n="hero.sub">A confidential, judgment-free space for 1:1 active listening and anonymous venting — available in English, Telugu, Tamil, Hindi, and Kannada.</p>
+      <div class="cta-row">
+        <a href="#book" class="btn btn-primary" data-i18n="hero.book">Book a 1:1 Session</a>
+        <a href="#share" class="btn btn-outline" data-i18n="hero.share">Share Anonymously</a>
+      </div>
+      <div class="lang-pills" id="heroLangs"></div>
+    </div>
+    <div class="hero-art" aria-hidden="true"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div></div>
+  </div>
+
+  <div class="container section" id="how">
+    <h2 data-i18n="how.title">How it works</h2>
+    <div class="grid-3">
+      <article class="card step"><span class="step-n">1</span><p data-i18n="how.s1">Choose Text, Voice, or Video & your preferred language</p></article>
+      <article class="card step"><span class="step-n">2</span><p data-i18n="how.s2">Share at your pace — completely anonymous or with your name</p></article>
+      <article class="card step"><span class="step-n">3</span><p data-i18n="how.s3">Leave feeling heard, lighter, and supported</p></article>
+    </div>
+  </div>
+
+  <div class="container section">
+    <div class="card breath">
+      <div>
+        <h2 data-i18n="breath.title">1-Minute Breathing Reset</h2>
+        <p class="muted">Inhale 4s · Hold 4s · Exhale 4s</p>
+        <div class="breath-controls">
+          <button class="btn btn-primary" id="breathBtn" type="button" data-i18n="breath.start">Start</button>
+          <span class="muted" id="breathTimer">1:00</span>
+        </div>
+      </div>
+      <div class="breath-stage" aria-live="polite">
+        <div class="breath-ring"><div class="breath-circle" id="breathCircle"></div></div>
+        <p class="breath-label" id="breathLabel" data-i18n="breath.ready">Start when you are ready</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="container section">
+    <ul class="badges">
+      <li><span>🔇</span><b data-i18n="trust.norec">No Recordings</b></li>
+      <li><span>🎭</span><b data-i18n="trust.alias">Aliases Welcome</b></li>
+      <li><span>🗣️</span><b data-i18n="trust.langs">5 Languages Supported</b></li>
+      <li><span>🔒</span><b data-i18n="trust.private">Private & Confidential</b></li>
+    </ul>
+    <p class="disclaimer" role="note"><span aria-hidden="true">ⓘ</span> <span data-i18n="disclaimer">Peer support and active listening — not a substitute for licensed medical, clinical, or psychiatric care.</span></p>
+  </div>
+
+  <div class="container section">
+    <h2 data-i18n="testi.title">How people felt after</h2>
+    <p class="muted small" id="testiNote"></p>
+    <div class="testi-row" id="testiRow"></div>
+  </div>
+</section>
+
+<!-- SCREEN 2: SHARE / JOURNAL -->
+<section class="screen container narrow" data-screen="share" hidden>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tabVent" aria-selected="true" data-tab="vent" data-i18n="tab.vent">Anonymous Vent</button>
+    <button role="tab" id="tabJournal" aria-selected="false" data-tab="journal" data-i18n="tab.journal">Private Mood Journal</button>
+  </div>
+
+  <div class="card pad-lg" id="panelVent" role="tabpanel">
+    <form id="ventForm" novalidate>
+      <h1 class="h2" data-i18n="share.title">Say what's on your mind</h1>
+      <p class="muted">No account needed. Use any name, or none.</p>
+      <label class="field"><span>Nickname <em>(optional)</em></span><input id="ventNick" maxlength="40" placeholder="Anonymous" autocomplete="off"></label>
+      <div class="field"><span>Preferred language</span><div class="pills" id="ventLang"></div></div>
+      <div class="field"><span>How are you feeling?</span><div class="pills" id="ventMood"></div></div>
+      <label class="field"><span>Your message</span><textarea id="ventMsg" rows="9" maxlength="5000" placeholder="Write freely. Nobody here will judge you."></textarea><small class="muted" id="ventCount">0 / 5000</small></label>
+      <label class="switch"><input type="checkbox" id="ventReply"><span class="track"></span><span>I'd like a reply (via email or chat code)</span></label>
+      <label class="field" id="ventContactWrap" hidden><span>Email <em>(optional, leave blank to use your chat code only)</em></span><input id="ventContact" type="email" maxlength="200" placeholder="you@example.com"></label>
+      <label class="consent"><input type="checkbox" id="ventConsent"><span>I'm 18 or older. I've read the <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a> and <a href="terms.html" target="_blank" rel="noopener">Terms</a>, and I understand SafeSpace is peer support, not therapy or emergency care.</span></label>
+      <input class="hp" id="ventHp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <button class="btn btn-primary btn-block" id="ventSend" type="submit" data-i18n="share.send">Send Privately</button>
+      <p class="muted small center">A unique Reference Code is generated when you send. Keep it to read replies.</p>
+    </form>
+    <div class="done" id="ventDone" hidden>
+      <div class="done-icon">🌿</div>
+      <h2 data-i18n="share.done">Your message has been safely received. You're not alone.</h2>
+      <p>Your Reference Code</p>
+      <div class="code-box"><b id="ventCode">SS-XXXXXX</b><button class="btn btn-ghost btn-sm" type="button" data-copy-from="ventCode">Copy</button></div>
+      <p class="muted small">Use this code under <a href="#check">Check Booking › View replies</a> to read a reply.</p>
+      <button class="btn btn-outline" type="button" id="ventAgain">Write another message</button>
+    </div>
+  </div>
+
+  <div class="card pad-lg" id="panelJournal" role="tabpanel" hidden>
+    <h1 class="h2">Daily check-in</h1>
+    <p class="muted">Saved only in this browser. Nothing leaves your device.</p>
+    <div class="emoji-row" id="journalMood" role="radiogroup" aria-label="Mood"></div>
+    <label class="field"><span>A few words about today</span><textarea id="journalText" rows="5" maxlength="2000" placeholder="What's on your mind today?"></textarea></label>
+    <button class="btn btn-primary" id="journalSave" type="button" data-i18n="journal.save">Save to My Device</button>
+    <h3 class="mt">Past entries</h3>
+    <ul class="journal-list" id="journalList"></ul>
+  </div>
+</section>
+
+<!-- SCREEN 3: BOOK -->
+<section class="screen container" data-screen="book" hidden>
+  <h1 data-i18n="hero.book">Book a 1:1 Session</h1>
+  <div class="book-grid">
+    <div class="card pad-lg">
+      <h2 class="step-h"><span class="step-n">1</span><span data-i18n="book.s1">Choose duration</span></h2>
+      <div class="dur-grid" id="durGrid"></div>
+      <div class="slider-row">
+        <label for="durSlider">Custom duration: <b id="durLabel">60 min</b></label>
+        <input type="range" id="durSlider" min="30" max="120" step="15" value="60">
+        <div class="slider-scale muted small"><span>30 min · ₹500</span><span>120 min · ₹2,000</span></div>
+      </div>
+    </div>
+
+    <div class="card pad-lg">
+      <h2 class="step-h"><span class="step-n">2</span><span data-i18n="book.s2">Meeting type, mode & language</span></h2>
+      <div class="field"><span>Meeting type</span><div class="seg" id="meetSeg"></div></div>
+      <div class="field" id="modeWrap"><span>Session mode</span><div class="seg" id="modeSeg"></div></div>
+      <label class="field" id="locWrap" hidden><span>Preferred meeting area</span><input id="bLocation" maxlength="200" placeholder="e.g. Indiranagar, Bengaluru (a quiet café or park)"><small class="muted" id="locHint"></small></label>
+      <div class="field"><span>Language</span><div class="pills" id="bookLang"></div></div>
+    </div>
+
+    <div class="card pad-lg">
+      <h2 class="step-h"><span class="step-n">3</span><span data-i18n="book.s3">Pick date & time</span></h2>
+      <div class="cal-wrap">
+        <div class="cal" id="calendar"></div>
+        <div>
+          <p class="muted small" id="slotHint">Select a date to see available times (IST).</p>
+          <div class="slots" id="slots"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card pad-lg">
+      <h2 class="step-h"><span class="step-n">4</span><span data-i18n="book.s4">Your details</span></h2>
+      <div class="two">
+        <label class="field"><span>Name or alias</span><input id="bName" maxlength="100" autocomplete="name" placeholder="Any name you're comfortable with"></label>
+        <label class="field"><span>Email or WhatsApp number</span><input id="bContact" maxlength="200" autocomplete="email" placeholder="you@example.com or +91 98xxxxxxxx"><small class="muted">Use an email to get your confirmation by email.</small></label>
+      </div>
+      <div class="field"><span>Topic</span><div class="pills" id="bookTopic"></div></div>
+      <label class="field"><span>Anything you'd like me to know beforehand? <em>(optional)</em></span><textarea id="bNote" rows="3" maxlength="2000"></textarea></label>
+      <label class="consent"><input type="checkbox" id="bConsent"><span>I'm 18 or older. I've read the <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a> and <a href="terms.html" target="_blank" rel="noopener">Terms</a>, and I understand SafeSpace is peer support, not therapy or emergency care.</span></label>
+      <input class="hp" id="bHp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+    </div>
+  </div>
+  <div class="summary-spacer"></div>
+</section>
+
+<!-- SCREEN 4: PAYMENT -->
+<section class="screen container narrow" data-screen="pay" hidden>
+  <div id="payEmpty" class="card pad-lg center" hidden>
+    <h1 class="h2">No booking in progress</h1>
+    <p class="muted">Pick a slot first, then come back here to pay.</p>
+    <a href="#book" class="btn btn-primary" data-i18n="hero.book">Book a 1:1 Session</a>
+  </div>
+  <div id="payMain">
+    <h1 data-i18n="pay.title">Payment</h1>
+    <div class="card sum-card" id="paySummary"></div>
+
+    <div class="card pad">
+      <div class="promo">
+        <label class="sr" for="promoInput">Promo code</label>
+        <input id="promoInput" placeholder="Promo code (e.g. FIRST100)" maxlength="20">
+        <button class="btn btn-outline btn-sm" id="promoApply" type="button">Apply</button>
+      </div>
+      <p class="small" id="promoMsg" aria-live="polite"></p>
+    </div>
+
+    <div class="tabs" role="tablist" id="payTabs">
+      <button role="tab" data-pay="upi" aria-selected="true">UPI / QR</button>
+      <button role="tab" data-pay="bank" aria-selected="false">Bank Transfer</button>
+      <button role="tab" data-pay="cash" aria-selected="false">Cash (In-Person)</button>
+    </div>
+
+    <div class="card pad-lg" data-paypanel="upi">
+      <div class="upi">
+        <div class="qr" id="qrBox"></div>
+        <div class="copy-list">
+          <p class="muted small">Pay with PhonePe, GPay, Paytm or any UPI app.</p>
+          <div class="copy-row"><span>UPI ID</span><b id="cpUpi"></b><button class="btn btn-ghost btn-sm" data-copy-from="cpUpi" type="button">Copy</button></div>
+          <div class="copy-row"><span>Mobile</span><b id="cpMobile"></b><button class="btn btn-ghost btn-sm" data-copy-from="cpMobile" type="button">Copy</button></div>
+          <a class="btn btn-outline btn-sm mobile-only" id="upiLink" href="#">Open UPI app</a>
+        </div>
+      </div>
+    </div>
+    <div class="card pad-lg" data-paypanel="bank" hidden>
+      <div class="copy-list">
+        <div class="copy-row"><span>Account holder</span><b id="cpHolder"></b><button class="btn btn-ghost btn-sm" data-copy-from="cpHolder" type="button">Copy</button></div>
+        <div class="copy-row"><span>Account number</span><b id="cpAcc"></b><button class="btn btn-ghost btn-sm" data-copy-from="cpAcc" type="button">Copy</button></div>
+        <div class="copy-row"><span>IFSC</span><b id="cpIfsc"></b><button class="btn btn-ghost btn-sm" data-copy-from="cpIfsc" type="button">Copy</button></div>
+        <div class="copy-row"><span>Bank</span><b id="cpBank"></b><button class="btn btn-ghost btn-sm" data-copy-from="cpBank" type="button">Copy</button></div>
+      </div>
+    </div>
+    <div class="card pad-lg" data-paypanel="cash" hidden>
+      <p id="cashNote"></p>
+    </div>
+
+    <div class="card pad-lg" id="verifyCard">
+      <h2 class="h3">Transaction verification</h2>
+      <label class="field" id="utrWrap"><span>UTR / Transaction ID</span><input id="utrInput" maxlength="100" placeholder="12-digit UTR or transaction ID" autocomplete="off"></label>
+      <label class="drop" id="dropZone">
+        <input type="file" id="shotInput" accept="image/*" hidden>
+        <span id="dropText">Optional: drop or tap to add a payment screenshot</span>
+        <img id="shotPreview" alt="Payment screenshot preview" hidden>
+      </label>
+      <button class="btn btn-primary btn-block" id="payConfirm" type="button" data-i18n="pay.confirm">Confirm Payment</button>
+    </div>
+    <div class="card pad-lg done" id="payDone" hidden>
+      <div class="done-icon">✅</div>
+      <h2>Submitted for verification — you will receive confirmation shortly.</h2>
+      <p class="muted">Booking ID <b id="payDoneId"></b>. Check status any time under <a href="#check">Check Booking</a>.</p>
+    </div>
+
+    <a class="btn btn-wa btn-block" id="waBtn" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z"/></svg>
+      <span data-i18n="pay.wa">Send Payment Screenshot on WhatsApp</span>
+    </a>
+    <p class="muted small center">Free reschedule up to 2 hours before your slot. All details are kept strictly private.</p>
+  </div>
+</section>
+
+<!-- SCREEN 5: ADMIN -->
+<section class="screen container wide" data-screen="admin" hidden>
+  <div class="card pad-lg narrow-card" id="adminLogin">
+    <h1 class="h2">Listener sign-in</h1>
+    <p class="muted small" id="adminLoginHint">Sign in with the email and password you created in Firebase Authentication.</p>
+    <form id="adminForm">
+      <label class="field"><span>Email</span><input id="adminEmail" type="email" autocomplete="username" required></label>
+      <label class="field"><span>Password</span><input id="adminPw" type="password" autocomplete="current-password" required></label>
+      <button class="btn btn-primary btn-block" type="submit">Sign in</button>
+    </form>
+  </div>
+  <div id="adminApp" hidden>
+    <div class="admin-head">
+      <h1 class="h2">Listener Inbox</h1>
+      <span class="live" id="liveBadge"><i></i>Connecting…</span>
+      <button class="btn btn-ghost btn-sm" id="adminOut" type="button">Sign out</button>
+    </div>
+    <div class="admin-grid">
+      <aside class="card admin-side">
+        <div class="tabs small-tabs" id="adminTabs">
+          <button data-atab="vents" aria-selected="true">Anonymous Messages <i id="cntVents"></i></button>
+          <button data-atab="bookings" aria-selected="false">Bookings <i id="cntBookings"></i></button>
+          <button data-atab="slots" aria-selected="false">Manage Slots</button>
+          <button data-atab="feedback" aria-selected="false">Feedback</button>
+        </div>
+        <div class="pills small-pills" id="adminFilter"></div>
+        <ul class="inbox" id="inbox"></ul>
+      </aside>
+      <section class="card admin-main" id="adminMain"><p class="muted center pad-lg">Select a message or booking.</p></section>
+    </div>
+  </div>
+</section>
+
+<!-- SCREEN 6: ABOUT / FAQ / CHECK / FEEDBACK / CRISIS -->
+<section class="screen container" data-screen="about" hidden>
+  <div class="about-grid">
+    <article class="card pad-lg">
+      <h1 class="h2" data-i18n="about.title">Who You'll Talk To</h1>
+      <p>Hi, I'm <b class="owner-name"></b>. I started SafeSpace because I know how heavy it feels when there is nobody to just listen, without advice you didn't ask for and without judgment. <em>(Replace this with your own story.)</em></p>
+      <h3>How I listen</h3>
+      <p>I listen fully, reflect back what I hear, and let you lead. You don't need to explain or justify anything.</p>
+      <h3>Languages I speak</h3>
+      <div class="lang-pills" id="aboutLangs"></div>
+      <div class="two mt">
+        <div class="bound yes"><h4>What this is</h4><ul><li>Active listening and peer emotional support</li><li>A safe place to vent and think out loud</li><li>Confidential, at your pace</li></ul></div>
+        <div class="bound no"><h4>What this isn't</h4><ul><li>Therapy, counselling or diagnosis</li><li>Medical or psychiatric treatment</li><li>Emergency or crisis care</li></ul></div>
+      </div>
+    </article>
+    <aside class="stack">
+      <div class="card pad privacy"><h3>Privacy promise</h3><p>No recordings · Aliases welcome · Request message deletion anytime.</p></div>
+      <div class="card pad crisis" id="crisis">
+        <h3 data-i18n="crisis.title">Crisis Help</h3>
+        <p data-i18n="crisis.body">If you are in danger or thinking of harming yourself, please call Tele-MANAS (free, 24×7) at 14416 or 1-800-891-4416, or emergency services at 112.</p>
+        <div class="cta-row"><a class="btn btn-danger btn-sm" href="tel:14416">Call 14416</a><a class="btn btn-outline btn-sm" href="tel:18008914416">1-800-891-4416</a><a class="btn btn-outline btn-sm" href="tel:112">112</a></div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="section">
+    <h2 data-i18n="faq.title">Frequently asked questions</h2>
+    <div class="faq">
+      <details><summary>Is this therapy or counselling?</summary><p>No. SafeSpace is peer support and active listening. I'm not a licensed therapist, counsellor or doctor, and I don't diagnose or treat. If you need clinical care, I'm happy to help you think about where to look.</p></details>
+      <details><summary>Can I stay anonymous?</summary><p>Yes. Use any alias. For anonymous messages you don't need to give any contact at all; a Reference Code lets you read replies. For sessions, we only need one way to reach you (email or WhatsApp).</p></details>
+      <details><summary>Which languages are supported?</summary><p>English, Telugu (తెలుగు), Tamil (தமிழ்), Hindi (हिन्दी) and Kannada (ಕನ್ನಡ). Pick yours while booking.</p></details>
+      <details><summary>How do I reschedule?</summary><p>Rescheduling is free up to 2 hours before your slot. Use Check Booking below with your Booking ID and contact, or message on WhatsApp.</p></details>
+      <details><summary>How do I get the call/chat link after paying?</summary><p>Once your payment is verified, your booking shows "Confirmed" and you get the call, chat or video link (or the meeting spot for in-person sessions) by email or WhatsApp before your slot.</p></details>
+    </div>
+  </div>
+
+  <div class="grid-2 section">
+    <div class="card pad-lg" id="check">
+      <h2 class="h3" data-i18n="nav.check">Check Booking</h2>
+      <form id="checkForm">
+        <label class="field"><span>Booking ID</span><input id="chkId" placeholder="SB-XXXXXXXX" maxlength="20" autocomplete="off" required></label>
+        <label class="field"><span>Email or phone used while booking</span><input id="chkContact" maxlength="200" required></label>
+        <button class="btn btn-primary" type="submit" data-i18n="check.btn">Check Status</button>
+      </form>
+      <div id="chkResult" aria-live="polite"></div>
+    </div>
+    <div class="card pad-lg">
+      <h2 class="h3">View replies</h2>
+      <form id="replyForm">
+        <label class="field"><span>Reference Code or Booking ID</span><input id="replyCode" placeholder="SS-XXXXXX" maxlength="20" autocomplete="off" required></label>
+        <button class="btn btn-outline" type="submit">Open conversation</button>
+      </form>
+      <div id="replyThread"></div>
+    </div>
+  </div>
+
+  <div class="card pad-lg section narrow-card" id="feedback">
+    <h2 class="h3" data-i18n="fb.title">How do you feel now?</h2>
+    <p class="muted small">Anonymous. Optional words may appear as a testimonial once approved.</p>
+    <div class="emoji-row" id="fbScale" role="radiogroup" aria-label="How do you feel now, 1 to 5"></div>
+    <label class="field"><span>Anything you'd like to share? <em>(optional)</em></span><textarea id="fbText" rows="3" maxlength="600"></textarea></label>
+    <button class="btn btn-primary" id="fbSend" type="button" data-i18n="fb.btn">Submit Feedback</button>
+  </div>
+</section>
+</main>
+
+<!-- Sticky booking summary -->
+<div class="summary" id="summaryBar" hidden>
+  <div class="summary-inner container">
+    <dl id="summaryList"></dl>
+    <div class="summary-total"><span data-i18n="book.total">Total</span><b id="summaryTotal">₹1,000</b></div>
+    <button class="btn btn-primary" id="proceedBtn" type="button" data-i18n="book.proceed">Proceed to Payment</button>
+  </div>
+</div>
+
+<footer class="footer">
+  <div class="container footer-grid">
+    <div><a href="#home" class="brand"><span class="brand-dot"></span>SafeSpace</a><p class="muted small">Peer support and active listening. Not a substitute for licensed medical, clinical, or psychiatric care.</p></div>
+    <nav class="footer-links"><a href="#how">How It Works</a><a href="#book">Book a Session</a><a href="#share">Share Privately</a><a href="#journal">Journal</a><a href="#about">About & FAQ</a><a href="#check">Check Booking</a><a href="privacy.html">Privacy Policy</a><a href="terms.html">Terms of Use</a><a href="#admin">Listener login</a></nav>
+    <div class="footer-crisis"><b>In crisis? You matter.</b><p>Tele-MANAS (India, free, 24×7): <a href="tel:14416">14416</a> / <a href="tel:18008914416">1-800-891-4416</a> · Emergency: <a href="tel:112">112</a></p></div>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="motion.js"></script>
+<script type="module" src="extras.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,562 @@
+import { CONFIG } from './config.js';
+import { crisisCheck, hasRisk, rateOk, isBot, consentRecord } from './safety.js';
+import { STRINGS, LANGS } from './i18n.js';
+import { createStore } from './data.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const inr = n => '₹' + Number(n).toLocaleString('en-IN');
+const rid = (n = 6) => { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; return [...crypto.getRandomValues(new Uint8Array(n))].map(x => a[x % a.length]).join(''); };
+const norm = s => s.trim().toLowerCase().replace(/[\s\-()]/g, '').replace(/^\+?91(?=\d{10}$)/, '');
+async function sha(s) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(norm(s))); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+const isEmail = s => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s.trim());
+const isPhone = s => /^\+?[\d\s\-()]{10,16}$/.test(s.trim()) && s.replace(/\D/g, '').length >= 10;
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const fromIso = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const fmtDate = s => s ? fromIso(s).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+const fmtTs = t => new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const slotMins = t => { const [, h, m, ap] = t.match(/(\d+):(\d+)\s*(AM|PM)/i); return ((+h % 12) + (ap.toUpperCase() === 'PM' ? 12 : 0)) * 60 + +m; };
+const lockId = (date, time) => `${date}_${time.replace(/[: ]/g, '')}`;
+const price = m => Math.min(2000, Math.round(m / 30 * 500));
+const LANG_NAMES = Object.fromEntries(LANGS.map(l => [l.key, l.native]));
+const LANG_KEYS = LANGS.map(l => l.key);
+const MOODS = ['Overwhelmed', 'Anxious', 'Lonely', 'Stressed', 'Burnout', 'Just Need to Vent', 'Other'];
+const TOPICS = ['Work Stress', 'Relationships', 'Burnout', 'Family', 'Overthinking', 'General Life', 'Other'];
+const STATUS = { new: 'New', pending: 'Pending Verification', confirmed: 'Confirmed', replied: 'Replied', completed: 'Completed', rescheduled: 'Rescheduled' };
+const badge = s => `<span class="badge st-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
+const SCORE_EMOJI = ['😞', '😕', '😐', '🙂', '😊'];
+
+function toast(msg, ms = 3200) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms); }
+async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copied: ' + text); } catch { toast('Copy failed, please select and copy manually'); } }
+document.addEventListener('click', e => { const b = e.target.closest('[data-copy-from]'); if (b) copy($('#' + b.dataset.copyFrom).textContent.trim()); });
+
+function pills(el, values, { selected, labels, onChange, disabled = [] } = {}) {
+  el.innerHTML = values.map(v => `<button type="button" class="pill" data-value="${esc(v)}" aria-pressed="${v === selected}" ${disabled.includes(v) ? 'disabled' : ''}>${esc(labels?.[v] ?? v)}</button>`).join('');
+  el.onclick = e => {
+    const b = e.target.closest('.pill'); if (!b || b.disabled) return;
+    $$('.pill', el).forEach(p => p.setAttribute('aria-pressed', p === b));
+    onChange?.(b.dataset.value);
+  };
+}
+function seg(el, items, selected, onChange) {
+  el.innerHTML = items.map(([v, label, i18n]) => `<button type="button" data-value="${v}" aria-pressed="${v === selected}" ${i18n ? `data-i18n="${i18n}"` : ''}>${esc(label)}</button>`).join('');
+  el.onclick = e => { const b = e.target.closest('button'); if (!b) return; $$('button', el).forEach(x => x.setAttribute('aria-pressed', x === b)); onChange(b.dataset.value); };
+}
+
+const store = await createStore(CONFIG);
+if (!store.live) $('#demoBanner').hidden = false;
+$$('.owner-name').forEach(e => e.textContent = CONFIG.ownerName);
+
+/* ---------- theme & language ---------- */
+function setTheme(t) {
+  document.documentElement.dataset.theme = t; localStorage.setItem('ss_theme', t);
+  $('meta[name=theme-color]').content = t === 'dark' ? '#1B2120' : '#F9F7F4';
+  $('#themeToggle').setAttribute('aria-label', t === 'dark' ? 'Switch to light' : 'Switch to Evening Calm');
+}
+setTheme(localStorage.getItem('ss_theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+$('#themeToggle').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+
+let lang = localStorage.getItem('ss_lang') || 'en';
+const t = k => STRINGS[lang]?.[k] ?? STRINGS.en[k] ?? k;
+$('#langSelect').innerHTML = LANGS.map(l => `<option value="${l.code}">${l.native}</option>`).join('');
+function applyLang() {
+  document.documentElement.lang = lang; $('#langSelect').value = lang; localStorage.setItem('ss_lang', lang);
+  $$('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+}
+$('#langSelect').onchange = e => { lang = e.target.value; applyLang(); };
+$('#heroLangs').innerHTML = LANGS.map(l => `<span lang="${l.code}">${l.native}</span>`).join('');
+$('#aboutLangs').innerHTML = $('#heroLangs').innerHTML;
+
+/* ---------- router ---------- */
+const ROUTES = { home: ['home'], how: ['home', 'how'], share: ['share'], journal: ['share'], book: ['book'], pay: ['pay'], about: ['about'], check: ['about', 'check'], crisis: ['about', 'crisis'], feedback: ['about', 'feedback'], admin: ['admin'] };
+function route() {
+  const h = location.hash.slice(1) || 'home';
+  const [scr, anchor] = ROUTES[h] || (h === 'tools' ? ['tools'] : h === 'resources' ? ['resources'] : h.startsWith('tools-') ? ['tools', h] : h.startsWith('resources-') ? ['resources', h] : ROUTES.home);
+  $$('.screen').forEach(s => s.hidden = s.dataset.screen !== scr);
+  document.body.dataset.screen = scr;
+  $('#summaryBar').hidden = scr !== 'book';
+  $$('.nav-links a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + h));
+  $('#navLinks').classList.remove('open'); $('#menuBtn').setAttribute('aria-expanded', 'false');
+  if (scr === 'share') setShareTab(h === 'journal' ? 'journal' : 'vent');
+  if (scr === 'book') { renderCal(); updateSummary(); }
+  if (scr === 'pay') renderPay();
+  if (scr === 'admin') initAdmin();
+  if (scr !== 'home' && breath.running) toggleBreath();
+  requestAnimationFrame(() => anchor ? document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth' }) : window.scrollTo(0, 0));
+}
+addEventListener('hashchange', route);
+$('#menuBtn').onclick = () => { const o = $('#navLinks').classList.toggle('open'); $('#menuBtn').setAttribute('aria-expanded', o); };
+
+/* ---------- breathing ---------- */
+const breath = { running: false, phase: 0, left: 60, timer: null, tick: null };
+const PHASES = [['breath.inhale', 1], ['breath.hold', 1], ['breath.exhale', .55]];
+function breathStep() {
+  const [k, s] = PHASES[breath.phase % 3];
+  $('#breathLabel').dataset.i18n = k; $('#breathLabel').textContent = t(k);
+  $('#breathCircle').style.transform = `scale(${s})`;
+  breath.phase++;
+}
+function toggleBreath() {
+  breath.running = !breath.running;
+  const k = breath.running ? 'breath.pause' : 'breath.start';
+  $('#breathBtn').dataset.i18n = k; $('#breathBtn').textContent = t(k);
+  if (breath.running) {
+    if (breath.left <= 0) { breath.left = 60; breath.phase = 0; }
+    breathStep(); breath.timer = setInterval(breathStep, 4000);
+    breath.tick = setInterval(() => {
+      breath.left--; $('#breathTimer').textContent = `0:${String(Math.max(0, breath.left)).padStart(2, '0')}`;
+      if (breath.left <= 0) { toggleBreath(); $('#breathLabel').textContent = 'Well done. Notice how you feel.'; $('#breathCircle').style.transform = 'scale(.55)'; }
+    }, 1000);
+  } else { clearInterval(breath.timer); clearInterval(breath.tick); }
+}
+$('#breathBtn').onclick = toggleBreath;
+
+/* ---------- testimonials ---------- */
+const SAMPLE_TESTI = [
+  { before: '😣', score: 4, text: 'I finally said things out loud I had been holding for months. Felt lighter.', lang: 'English' },
+  { before: '😔', score: 5, text: 'Being able to talk in Telugu made it so much easier to open up.', lang: 'Telugu' },
+  { before: '😰', score: 4, text: 'No advice, no judgment. Just listened. That was exactly what I needed.', lang: 'Hindi' }
+];
+function renderTesti(list) {
+  const real = (list || []).sort((a, b) => b.createdAt - a.createdAt).slice(0, 6);
+  const items = real.length ? real : SAMPLE_TESTI;
+  $('#testiNote').textContent = real.length ? '' : 'Illustrative examples. Real anonymous feedback appears here once published.';
+  $('#testiRow').innerHTML = items.map(x => `<article class="card testi"><div class="shift" aria-label="mood shift">${esc(x.before || '😔')} → ${SCORE_EMOJI[(x.score || 4) - 1]}</div><p>“${esc(x.text)}”</p><small>Anonymous${x.lang ? ' · ' + esc(x.lang) : ''}</small></article>`).join('');
+}
+store.listen('testimonials', rows => renderTesti(rows));
+
+/* ---------- share: vent ---------- */
+function setShareTab(tab) {
+  $('#tabVent').setAttribute('aria-selected', tab === 'vent'); $('#tabJournal').setAttribute('aria-selected', tab === 'journal');
+  $('#panelVent').hidden = tab !== 'vent'; $('#panelJournal').hidden = tab !== 'journal';
+}
+$$('[data-tab]').forEach(b => b.onclick = () => { history.replaceState(null, '', b.dataset.tab === 'journal' ? '#journal' : '#share'); setShareTab(b.dataset.tab); });
+const vent = { language: 'English', mood: '' };
+pills($('#ventLang'), LANG_KEYS, { selected: 'English', labels: LANG_NAMES, onChange: v => vent.language = v });
+pills($('#ventMood'), MOODS, { onChange: v => vent.mood = v });
+$('#ventMsg').oninput = e => $('#ventCount').textContent = `${e.target.value.length} / 5000`;
+$('#ventReply').onchange = e => $('#ventContactWrap').hidden = !e.target.checked;
+$('#ventForm').onsubmit = async e => {
+  e.preventDefault();
+  const msg = $('#ventMsg').value.trim();
+  if (msg.length < 3) { $('#ventMsg').classList.add('invalid'); return toast('Write a few words first. There is no wrong way to say it.'); }
+  $('#ventMsg').classList.remove('invalid');
+  const contact = $('#ventReply').checked ? $('#ventContact').value.trim() : '';
+  if (contact && !isEmail(contact)) return toast('That email looks incomplete. Leave it blank to use your chat code only.');
+  if (!$('#ventConsent').checked) { $('#ventConsent').closest('.consent').classList.add('invalid'); return toast('Please confirm you are 18+ and agree to the Privacy Policy and Terms.'); }
+  $('#ventConsent').closest('.consent').classList.remove('invalid');
+  $('#ventSend').disabled = true;
+  const goOn = await crisisCheck(msg); $('#ventSend').disabled = false;
+  if (!goOn) return;
+  const code = 'SS-' + rid(6), now = Date.now();
+  if (isBot($('#ventHp'))) { $('#ventCode').textContent = code; $('#ventForm').hidden = true; $('#ventDone').hidden = false; return; }
+  if (!rateOk('vent', 5, 60)) return toast('You have sent several messages in the last hour. Please wait a little before sending more.');
+  const data = { nickname: $('#ventNick').value.trim().slice(0, 40) || 'Anonymous', language: vent.language, mood: vent.mood || 'Unspecified', message: msg.slice(0, 5000), wantsReply: $('#ventReply').checked, contact, status: 'new', createdAt: now, consent: consentRecord(), riskFlag: hasRisk(msg) };
+  const btn = $('#ventSend'); btn.disabled = true;
+  try {
+    await store.batch([['set', 'vents', code, data], ['set', 'threads', code, { type: 'vent', createdAt: now }]]);
+    $('#ventCode').textContent = code; $('#ventForm').hidden = true; $('#ventDone').hidden = false;
+  } catch (err) { console.error(err); toast('Could not send right now. Please try again in a moment.'); }
+  finally { btn.disabled = false; }
+};
+$('#ventAgain').onclick = () => { $('#ventForm').reset(); $('#ventCount').textContent = '0 / 5000'; $('#ventContactWrap').hidden = true; $('#ventForm').hidden = false; $('#ventDone').hidden = true; };
+
+/* ---------- journal (local only) ---------- */
+const JKEY = 'ss_journal', J_EMOJI = ['😢', '😟', '😐', '🙂', '😊', '😌'];
+let jMood = '';
+$('#journalMood').innerHTML = J_EMOJI.map(m => `<button type="button" role="radio" aria-checked="false" data-m="${m}" aria-label="mood ${m}">${m}</button>`).join('');
+$('#journalMood').onclick = e => { const b = e.target.closest('button'); if (!b) return; jMood = b.dataset.m; $$('button', $('#journalMood')).forEach(x => x.setAttribute('aria-checked', x === b)); };
+const jLoad = () => JSON.parse(localStorage.getItem(JKEY) || '[]');
+function renderJournal() {
+  const list = jLoad();
+  $('#journalList').innerHTML = list.length ? list.map(x => `<li><span class="em">${esc(x.mood)}</span><div><small class="muted">${fmtTs(x.ts)}</small><p>${esc(x.text) || '<em>No words, just a check-in.</em>'}</p></div><button class="btn btn-ghost btn-sm" data-del="${x.id}" type="button">Delete Entry</button></li>`).join('') : '<li class="muted" style="display:block">No entries yet. Your first check-in will appear here.</li>';
+}
+$('#journalSave').onclick = () => {
+  if (!jMood) return toast('Pick an emoji for how you feel.');
+  const list = jLoad(); list.unshift({ id: rid(8), mood: jMood, text: $('#journalText').value.trim(), ts: Date.now() });
+  localStorage.setItem(JKEY, JSON.stringify(list)); $('#journalText').value = ''; jMood = '';
+  $$('button', $('#journalMood')).forEach(x => x.setAttribute('aria-checked', 'false')); renderJournal(); toast('Saved on this device only.');
+};
+$('#journalList').onclick = e => { const b = e.target.closest('[data-del]'); if (!b) return; if (!confirm('Delete this entry?')) return; localStorage.setItem(JKEY, JSON.stringify(jLoad().filter(x => x.id !== b.dataset.del))); renderJournal(); };
+renderJournal();
+
+/* ---------- booking ---------- */
+const DURS = [[30, 'Quick Check-In', 'Focused vent or quick clarity'], [60, 'Deep Listen', 'Full 1-hour private session at your pace'], [90, 'Extended Session', 'Unrushed deep dive with extra space'], [120, 'Full Support Session', 'Maximum-length session for heavy days']];
+const B = { minutes: 60, meeting: 'virtual', mode: 'Voice Call', language: 'English', date: '', time: '', topic: '' };
+const durName = m => (DURS.find(d => d[0] === m) || [m, 'Custom Session'])[1];
+function renderDur() {
+  $('#durGrid').innerHTML = DURS.map(([m, n, d]) => `<button type="button" class="dur" data-m="${m}" aria-pressed="${B.minutes === m}"><span class="min">${m === 120 ? '120 min (2 hrs)' : m + ' minutes'}</span><span class="nm">${n}</span><span class="pr">${inr(price(m))}</span><span class="ds">${d}</span></button>`).join('');
+  $('#durLabel').textContent = `${B.minutes} min · ${inr(price(B.minutes))}`; $('#durSlider').value = B.minutes;
+}
+$('#durGrid').onclick = e => { const b = e.target.closest('.dur'); if (!b) return; B.minutes = +b.dataset.m; renderDur(); updateSummary(); };
+$('#durSlider').oninput = e => { B.minutes = +e.target.value; renderDur(); updateSummary(); };
+renderDur();
+seg($('#meetSeg'), [['virtual', 'Virtual', 'book.virtual'], ['inperson', 'In Person', 'book.inperson']], 'virtual', v => {
+  B.meeting = v; $('#modeWrap').hidden = v !== 'virtual'; $('#locWrap').hidden = v !== 'inperson'; updateSummary();
+});
+seg($('#modeSeg'), [['Voice Call', 'Voice Call'], ['Text Chat', 'Text Chat'], ['Video Call', 'Video Call']], 'Voice Call', v => { B.mode = v; updateSummary(); });
+$('#locHint').textContent = `In-person sessions are available in ${CONFIG.inPersonArea}. The exact spot is confirmed with you after booking.`;
+pills($('#bookLang'), LANG_KEYS, { selected: 'English', labels: LANG_NAMES, onChange: v => { B.language = v; updateSummary(); } });
+pills($('#bookTopic'), TOPICS, { onChange: v => B.topic = v });
+
+let blocked = [], calMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+const blockedDays = () => new Set(blocked.filter(b => b.time === 'ALL').map(b => b.date));
+store.listen('blocked', rows => { blocked = rows || []; if (document.body.dataset.screen === 'book') { renderCal(); if (B.date) renderSlots(); } });
+function renderCal() {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const max = new Date(today); max.setDate(max.getDate() + CONFIG.bookingWindowDays);
+  const y = calMonth.getFullYear(), m = calMonth.getMonth();
+  const first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
+  const bd = blockedDays();
+  const canPrev = calMonth > new Date(today.getFullYear(), today.getMonth(), 1), canNext = new Date(y, m + 1, 1) <= max;
+  let html = `<div class="cal-head"><button class="icon-btn" type="button" data-cal="-1" ${canPrev ? '' : 'disabled'} aria-label="Previous month">‹</button><span>${calMonth.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</span><button class="icon-btn" type="button" data-cal="1" ${canNext ? '' : 'disabled'} aria-label="Next month">›</button></div><div class="cal-grid">`;
+  html += ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => `<span class="wd">${d}</span>`).join('') + '<span></span>'.repeat(first);
+  for (let d = 1; d <= days; d++) {
+    const dt = new Date(y, m, d), k = iso(dt);
+    const isBlocked = bd.has(k) || CONFIG.closedWeekdays.includes(dt.getDay());
+    const off = dt < today || dt > max || isBlocked;
+    html += `<button type="button" class="day${dt.getTime() === today.getTime() ? ' today' : ''}${isBlocked ? ' blocked' : ''}" data-date="${k}" ${off ? 'disabled' : ''} aria-pressed="${B.date === k}" aria-label="${fmtDate(k)}${isBlocked ? ', unavailable' : ''}">${d}</button>`;
+  }
+  $('#calendar').innerHTML = html + '</div>';
+}
+$('#calendar').onclick = e => {
+  const nav = e.target.closest('[data-cal]'); if (nav) { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + +nav.dataset.cal, 1); return renderCal(); }
+  const d = e.target.closest('.day'); if (!d || d.disabled) return;
+  B.date = d.dataset.date; B.time = ''; renderCal(); renderSlots(); updateSummary();
+};
+async function renderSlots() {
+  const date = B.date; $('#slotHint').textContent = `Available times on ${fmtDate(date)} (IST)`;
+  $('#slots').innerHTML = '<span class="muted small">Checking availability…</span>';
+  let taken = [];
+  try { taken = (await store.where('slotLocks', 'date', date)).map(x => x.time); } catch (e) { console.error(e); }
+  if (date !== B.date) return;
+  const blockedHours = blocked.filter(b => b.date === date).map(b => b.time);
+  const now = new Date(), isToday = date === iso(now), nowMins = now.getHours() * 60 + now.getMinutes() + 60;
+  const disabled = CONFIG.slots.filter(s => taken.includes(s) || blockedHours.includes(s) || (isToday && slotMins(s) < nowMins));
+  if (disabled.length === CONFIG.slots.length) $('#slotHint').textContent = 'No times left on this date. Please choose another day.';
+  pills($('#slots'), CONFIG.slots, { selected: B.time, disabled, onChange: v => { B.time = v; updateSummary(); } });
+}
+function updateSummary() {
+  const rows = [['Duration', `${B.minutes} min`], ['Type', B.meeting === 'inperson' ? 'In Person' : 'Virtual'], ...(B.meeting === 'virtual' ? [['Mode', B.mode]] : []), ['Language', LANG_NAMES[B.language]], ['Date & Time', B.date ? `${fmtDate(B.date)}${B.time ? ', ' + B.time + ' IST' : ''}` : 'Not selected']];
+  $('#summaryList').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
+  $('#summaryTotal').textContent = inr(price(B.minutes));
+}
+$('#proceedBtn').onclick = async () => {
+  const name = $('#bName').value.trim(), contact = $('#bContact').value.trim(), note = $('#bNote').value.trim(), loc = $('#bLocation').value.trim();
+  const fail = (msg, el) => { toast(msg); if (el) { el.classList.add('invalid'); el.focus(); el.addEventListener('input', () => el.classList.remove('invalid'), { once: true }); } };
+  if (!B.date) { fail('Please pick a date.'); return $('#calendar').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  if (!B.time) { fail('Please pick a time slot.'); return $('#slots').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  if (B.meeting === 'inperson' && !loc) return fail('Tell me roughly where you would like to meet.', $('#bLocation'));
+  if (!name) return fail('Add a name or alias so I know what to call you.', $('#bName'));
+  if (!isEmail(contact) && !isPhone(contact)) return fail('Add a valid email or WhatsApp number.', $('#bContact'));
+  if (!$('#bConsent').checked) { $('#bConsent').closest('.consent').classList.add('invalid'); $('#bConsent').closest('.consent').scrollIntoView({ behavior: 'smooth', block: 'center' }); return toast('Please confirm you are 18+ and agree to the Privacy Policy and Terms.'); }
+  $('#bConsent').closest('.consent').classList.remove('invalid');
+  $('#proceedBtn').disabled = true;
+  const goOn = await crisisCheck(note); $('#proceedBtn').disabled = false;
+  if (!goOn) return;
+  if (isBot($('#bHp'))) { location.hash = 'home'; return toast('Thank you. Your request was received.'); }
+  if (!rateOk('booking', 3, 60)) return toast('You have made several bookings in the last hour. Please message me on WhatsApp if you need another slot.', 4500);
+  const btn = $('#proceedBtn'); btn.disabled = true; btn.textContent = 'Reserving your slot…';
+  const id = 'SB-' + rid(8), now = Date.now(), amount = price(B.minutes);
+  const booking = { id, name, contact, contactType: isEmail(contact) ? 'email' : 'whatsapp', meeting: B.meeting, mode: B.meeting === 'inperson' ? 'In Person' : B.mode, language: B.language, minutes: B.minutes, sessionName: durName(B.minutes), amount, date: B.date, time: B.time, topic: B.topic || 'General Life', note, location: B.meeting === 'inperson' ? loc : '', status: 'new', createdAt: now, consent: consentRecord(), riskFlag: hasRisk(note) };
+  const status = { status: 'new', date: B.date, time: B.time, minutes: B.minutes, mode: booking.mode, meeting: B.meeting, language: B.language, amount, contactHash: await sha(contact), createdAt: now };
+  try {
+    await store.batch([['create', 'slotLocks', lockId(B.date, B.time), { date: B.date, time: B.time }], ['set', 'bookings', id, booking], ['set', 'bookingStatus', id, status], ['set', 'threads', id, { type: 'booking', createdAt: now }]]);
+    sessionStorage.setItem('ss_booking', JSON.stringify(booking));
+    P.discount = 0; P.promo = ''; P.shot = '';
+    sendBookingEmails(booking);
+    B.date = ''; B.time = '';
+    location.hash = 'pay';
+  } catch (err) {
+    console.error(err);
+    toast('That slot was just taken. Please pick another time.', 4500); renderSlots();
+  } finally { btn.disabled = false; btn.textContent = t('book.proceed'); }
+};
+
+/* ---------- email (EmailJS) ---------- */
+async function sendEmail(templateId, params) {
+  const e = CONFIG.emailjs;
+  if (!e.publicKey || !e.serviceId || !templateId) { console.info('[email not configured] would send:', params); return false; }
+  try {
+    const r = await fetch('https://api.emailjs.com/api/v1.0/email/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service_id: e.serviceId, template_id: templateId, user_id: e.publicKey, template_params: params }) });
+    if (!r.ok) console.warn('EmailJS', r.status, await r.text()); return r.ok;
+  } catch (err) { console.warn('EmailJS failed', err); return false; }
+}
+function emailParams(b) {
+  return { booking_id: b.id, name: b.name, contact: b.contact, contact_type: b.contactType, meeting_type: b.meeting === 'inperson' ? 'In person' : 'Virtual', mode: b.mode, language: b.language, session: `${b.sessionName} (${b.minutes} min)`, date: fmtDate(b.date), time: b.time + ' IST', amount: inr(b.amount), topic: b.topic, note: b.note || '—', location: b.location || '—', owner_name: CONFIG.ownerName, owner_email: CONFIG.ownerEmail, site_url: location.origin, whatsapp: CONFIG.whatsappNumber };
+}
+function sendBookingEmails(b) {
+  const p = emailParams(b);
+  sendEmail(CONFIG.emailjs.ownerTemplateId, { ...p, to_email: CONFIG.ownerEmail, subject: `${b.riskFlag ? '⚠ CHECK NOTE (crisis words) · ' : ''}New session registered: ${b.name} · ${p.date}, ${b.time} · ${p.meeting_type}` });
+  if (b.contactType === 'email') sendEmail(CONFIG.emailjs.clientTemplateId, { ...p, to_email: b.contact, subject: `Your SafeSpace session is confirmed · ${p.date}, ${b.time} IST`, status_line: 'Your session is confirmed and your slot is reserved. Please complete payment using the details on the payment page; your meeting link (or the meeting spot for in-person) is shared once payment is verified.' });
+}
+
+/* ---------- payment ---------- */
+const P = { method: 'upi', discount: 0, promo: '', shot: '' };
+const curBooking = () => JSON.parse(sessionStorage.getItem('ss_booking') || 'null');
+const payTotal = b => Math.max(0, b.amount - P.discount);
+function renderPay() {
+  const b = curBooking();
+  $('#payEmpty').hidden = !!b; $('#payMain').hidden = !b; if (!b) return;
+  const tot = payTotal(b);
+  $('#paySummary').innerHTML = [['Session', esc(b.sessionName)], ['Duration', b.minutes + ' min'], ['Type', b.meeting === 'inperson' ? 'In Person' : esc(b.mode)], ['Language', LANG_NAMES[b.language]], ['Date & Time', `${fmtDate(b.date)}, ${esc(b.time)} IST`], ['Booking ID', `<span id="bkId">${esc(b.id)}</span> <button class="btn btn-ghost btn-sm" data-copy-from="bkId" type="button">Copy</button>`]].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('') + `<div class="amt"><span>Total</span><b>${P.discount ? `<s>${inr(b.amount)}</s>` : ''}${inr(tot)}</b></div>`;
+  $('#cpUpi').textContent = CONFIG.upiId; $('#cpMobile').textContent = CONFIG.upiMobile;
+  $('#cpHolder').textContent = CONFIG.bank.holder; $('#cpAcc').textContent = CONFIG.bank.number; $('#cpIfsc').textContent = CONFIG.bank.ifsc; $('#cpBank').textContent = CONFIG.bank.bank;
+  const hasBank = !!(CONFIG.bank && CONFIG.bank.number); const bt = $('#payTabs [data-pay="bank"]'); if (bt) bt.hidden = !hasBank; if (!hasBank && P.method === 'bank') P.method = 'upi';
+  $('#qrBox').hidden = !CONFIG.upiQrImage;
+  $('#qrBox').innerHTML = CONFIG.upiQrImage ? `<img src="${esc(CONFIG.upiQrImage)}" alt="UPI QR code for ${esc(CONFIG.upiId)}">` : `<span>QR code placeholder<br><small>Add your UPI QR image in config.js</small></span>`;
+  $('#upiLink').href = `upi://pay?pa=${encodeURIComponent(CONFIG.upiId)}&pn=${encodeURIComponent(CONFIG.ownerName)}&am=${tot}&cu=INR&tn=${encodeURIComponent(b.id)}`;
+  $('#cashNote').innerHTML = b.meeting === 'inperson' ? `Pay in cash if meeting in person: <b>${inr(tot)}</b> when we meet. Tap Confirm Payment below so your slot is held.` : `Pay in cash if meeting in person. Your booking is virtual, so please use UPI${CONFIG.bank && CONFIG.bank.number ? ' or bank transfer' : ''}.`;
+  $('#verifyCard').hidden = !!b.paymentSubmitted; $('#payDone').hidden = !b.paymentSubmitted; $('#payDoneId').textContent = b.id;
+  setPayMethod(P.method);
+}
+function setPayMethod(m) {
+  P.method = m; const b = curBooking();
+  $$('#payTabs [data-pay]').forEach(x => x.setAttribute('aria-selected', x.dataset.pay === m));
+  $$('[data-paypanel]').forEach(p => p.hidden = p.dataset.paypanel !== m);
+  $('#utrWrap').hidden = m === 'cash'; $('#dropZone').hidden = m === 'cash';
+  $('#payConfirm').disabled = m === 'cash' && b?.meeting !== 'inperson';
+  updateWa();
+}
+$('#payTabs').onclick = e => { const b = e.target.closest('[data-pay]'); if (b) setPayMethod(b.dataset.pay); };
+$('#promoApply').onclick = () => {
+  const code = $('#promoInput').value.trim().toUpperCase(), off = CONFIG.promoCodes[code];
+  if (off) { P.discount = off; P.promo = code; $('#promoMsg').textContent = `${code} applied: ${inr(off)} off.`; }
+  else { P.discount = 0; P.promo = ''; $('#promoMsg').textContent = code ? 'That code is not valid.' : ''; }
+  renderPay();
+};
+const METHOD_NAME = { upi: 'UPI', bank: 'Bank Transfer', cash: 'Cash (in person)' };
+function updateWa() {
+  const b = curBooking(); if (!b) return;
+  const msg = `Hi ${CONFIG.ownerName}, sharing my SafeSpace payment details.\n\nBooking ID: ${b.id}\nName: ${b.name}\nLanguage: ${b.language}\nType: ${b.meeting === 'inperson' ? 'In person' : b.mode}\nSlot: ${fmtDate(b.date)}, ${b.time} IST (${b.minutes} min)\nAmount: ${inr(payTotal(b))}${P.promo ? ` (promo ${P.promo})` : ''}\nPayment method: ${METHOD_NAME[P.method]}\nUTR: ${$('#utrInput').value.trim() || '—'}\n\n(Attaching screenshot)`;
+  $('#waBtn').href = `https://wa.me/${CONFIG.whatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(msg)}`;
+}
+$('#utrInput').oninput = updateWa;
+function compressImage(file) {
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => { const s = Math.min(1, 900 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = img.width * s; c.height = img.height * s; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', .72)); };
+    img.onerror = rej; img.src = url;
+  });
+}
+async function handleShot(file) {
+  if (!file || !file.type.startsWith('image/')) return toast('Please choose an image file.');
+  try { P.shot = await compressImage(file); $('#shotPreview').src = P.shot; $('#shotPreview').hidden = false; $('#dropText').textContent = 'Screenshot added. Tap to change.'; }
+  catch { toast('Could not read that image.'); }
+}
+$('#shotInput').onchange = e => handleShot(e.target.files[0]);
+const dz = $('#dropZone');
+['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
+dz.addEventListener('drop', e => handleShot(e.dataTransfer.files[0]));
+$('#payConfirm').onclick = async () => {
+  const b = curBooking(); if (!b) return;
+  const utr = $('#utrInput').value.trim();
+  if (P.method !== 'cash' && utr.length < 6) { $('#utrInput').classList.add('invalid'); return toast('Enter the UTR / transaction ID from your payment app.'); }
+  $('#utrInput').classList.remove('invalid');
+  const btn = $('#payConfirm'); btn.disabled = true; btn.textContent = 'Submitting…';
+  const now = Date.now(), total = payTotal(b);
+  const pay = { bookingId: b.id, method: P.method, utr: P.method === 'cash' ? 'CASH' : utr, amountPaid: total, promo: P.promo || '', createdAt: now };
+  if (P.shot && P.shot.length < 900000) pay.screenshot = P.shot;
+  try {
+    await store.batch([['set', 'payments', `${b.id}_${rid(4)}`, pay], ['update', 'bookingStatus', b.id, { status: 'pending', method: P.method, utr: pay.utr, amountPaid: total, updatedAt: now }]]);
+    b.paymentSubmitted = true; sessionStorage.setItem('ss_booking', JSON.stringify(b)); renderPay();
+  } catch (err) { console.error(err); toast('Could not submit. Please try again or send it on WhatsApp.'); }
+  finally { btn.disabled = false; btn.textContent = t('pay.confirm'); }
+};
+
+/* ---------- check booking & replies ---------- */
+$('#checkForm').onsubmit = async e => {
+  e.preventDefault();
+  const id = $('#chkId').value.trim().toUpperCase(), contact = $('#chkContact').value.trim(), out = $('#chkResult');
+  out.innerHTML = '<p class="muted small">Looking up…</p>';
+  let s = null; try { s = await store.get('bookingStatus', id); } catch (err) { console.error(err); }
+  if (!s || s.contactHash !== await sha(contact)) { out.innerHTML = '<div class="status-card">No booking found with those details. Check the Booking ID and the email or phone you used.</div>'; return; }
+  out.innerHTML = `<div class="status-card">${badge(s.status)}<dl><dt>Date</dt><dd>${fmtDate(s.date)}</dd><dt>Time</dt><dd>${esc(s.time)} IST</dd><dt>Session</dt><dd>${s.minutes} min · ${esc(s.mode)}</dd><dt>Language</dt><dd>${esc(LANG_NAMES[s.language] || s.language)}</dd>${s.utr ? `<dt>UTR</dt><dd>${esc(s.utr)}</dd>` : ''}</dl>
+    ${s.rescheduleRequest ? `<p class="small">Reschedule requested: “${esc(s.rescheduleRequest)}”</p>` : ''}
+    <label class="field"><span>Need a different time?</span><textarea id="reschedText" rows="2" maxlength="500" placeholder="Suggest a few dates/times that work for you"></textarea></label>
+    <button class="btn btn-outline btn-sm" id="reschedBtn" type="button">Request reschedule</button></div>`;
+  $('#reschedBtn').onclick = async () => {
+    const txt = $('#reschedText').value.trim(); if (!txt) return toast('Add a preferred date or time.');
+    try { await store.batch([['update', 'bookingStatus', id, { rescheduleRequest: txt, updatedAt: Date.now() }]]); toast('Reschedule request sent. You will hear back soon.'); $('#checkForm').requestSubmit(); }
+    catch (err) { console.error(err); toast('Could not send the request. Please message on WhatsApp.'); }
+  };
+};
+let replyUnsub = null;
+$('#replyForm').onsubmit = async e => {
+  e.preventDefault();
+  const code = $('#replyCode').value.trim().toUpperCase(), box = $('#replyThread');
+  replyUnsub?.();
+  let th = null; try { th = await store.get('threads', code); } catch (err) { console.error(err); }
+  if (!th) { box.innerHTML = '<div class="status-card">No conversation found for that code.</div>'; return; }
+  box.innerHTML = `<div class="thread" id="vThread"></div><div class="am-reply" style="padding:12px 0 0;border:0"><textarea id="vMsg" maxlength="3000" placeholder="Write a reply…"></textarea><button class="btn btn-primary btn-sm" id="vSend" type="button">Send</button></div>`;
+  replyUnsub = store.listen(`threads/${code}/messages`, rows => {
+    const el = $('#vThread'); if (!el) return;
+    const list = (rows || []).sort((a, b) => a.ts - b.ts);
+    el.innerHTML = list.length ? list.map(m => `<div class="bubble ${m.from === 'visitor' ? 'me' : 'them'}">${esc(m.text)}<small>${m.from === 'listener' ? 'Listener' : 'You'} · ${fmtTs(m.ts)}</small></div>`).join('') : '<div class="bubble note">No replies yet. They will appear here as soon as they arrive.</div>';
+    el.scrollTop = el.scrollHeight;
+  });
+  $('#vSend').onclick = async () => {
+    const txt = $('#vMsg').value.trim(); if (!txt) return;
+    try { await store.batch([['set', `threads/${code}/messages`, rid(12), { from: 'visitor', text: txt.slice(0, 3000), ts: Date.now() }]]); $('#vMsg').value = ''; }
+    catch (err) { console.error(err); toast('Could not send. Please try again.'); }
+  };
+};
+
+/* ---------- feedback ---------- */
+let fbScore = 0;
+$('#fbScale').innerHTML = SCORE_EMOJI.map((m, i) => `<button type="button" role="radio" aria-checked="false" data-s="${i + 1}" aria-label="${i + 1} of 5">${m}</button>`).join('');
+$('#fbScale').onclick = e => { const b = e.target.closest('button'); if (!b) return; fbScore = +b.dataset.s; $$('button', $('#fbScale')).forEach(x => x.setAttribute('aria-checked', x === b)); };
+$('#fbSend').onclick = async () => {
+  if (!fbScore) return toast('Pick how you feel, 1 to 5.');
+  try {
+    await store.batch([['set', 'feedback', rid(12), { score: fbScore, text: $('#fbText').value.trim().slice(0, 600), createdAt: Date.now() }]]);
+    $('#fbText').value = ''; fbScore = 0; $$('button', $('#fbScale')).forEach(x => x.setAttribute('aria-checked', 'false'));
+    toast('Thank you. Your feedback was received anonymously.');
+  } catch (err) { console.error(err); toast('Could not submit right now.'); }
+};
+
+/* ---------- admin ---------- */
+const A = { tab: 'vents', filter: 'all', sel: null, d: { vents: [], bookings: [], bookingStatus: [], payments: [], blocked: [], feedback: [], testimonials: [] }, unsubs: [], msgUnsub: null, started: false, prefillDate: '' };
+let adminBooted = false, mainKey = '';
+function initAdmin() {
+  if (adminBooted) return; adminBooted = true;
+  if (!store.live) $('#adminLoginHint').textContent = 'Demo mode: any email with password "demo".';
+  store.onAuth(user => { $('#adminLogin').hidden = !!user; $('#adminApp').hidden = !user; user ? startAdmin() : stopAdmin(); });
+}
+$('#adminForm').onsubmit = async e => { e.preventDefault(); try { await store.signIn($('#adminEmail').value.trim(), $('#adminPw').value); } catch (err) { toast(err.message?.replace('Firebase: ', '') || 'Sign-in failed'); } };
+$('#adminOut').onclick = () => store.signOut();
+function startAdmin() {
+  if (A.started) return; A.started = true;
+  let errs = 0;
+  for (const c of Object.keys(A.d)) A.unsubs.push(store.listen(c, (rows, err) => {
+    const live = $('#liveBadge');
+    if (err) { errs++; console.error(c, err); live.className = 'live off'; live.innerHTML = '<i></i>Not connected (check admin UID in rules)'; return; }
+    A.d[c] = rows; if (!errs) { live.className = 'live on'; live.innerHTML = `<i></i>${store.live ? 'Live Updates Connected' : 'Demo · live across tabs'}`; }
+    renderAdmin();
+  }));
+}
+function stopAdmin() { A.unsubs.forEach(u => u?.()); A.unsubs = []; A.msgUnsub?.(); A.msgUnsub = null; A.started = false; mainKey = ''; }
+function bookingRows() {
+  const st = Object.fromEntries(A.d.bookingStatus.map(s => [s.id, s]));
+  const pays = {}; A.d.payments.forEach(p => { if (!pays[p.bookingId] || p.createdAt > pays[p.bookingId].createdAt) pays[p.bookingId] = p; });
+  return A.d.bookings.map(b => ({ ...b, ...(st[b.id] ? { status: st[b.id].status, date: st[b.id].date, time: st[b.id].time, rescheduleRequest: st[b.id].rescheduleRequest } : {}), pay: pays[b.id] })).sort((a, b) => b.createdAt - a.createdAt);
+}
+function renderAdmin() {
+  $('#cntVents').textContent = A.d.vents.filter(v => v.status === 'new').length || '';
+  $('#cntBookings').textContent = A.d.bookingStatus.filter(s => ['new', 'pending'].includes(s.status)).length || '';
+  $$('#adminTabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.atab === A.tab));
+  const fWrap = $('#adminFilter');
+  if (A.tab === 'vents' || A.tab === 'bookings') {
+    fWrap.hidden = false;
+    const opts = A.tab === 'vents' ? ['all', 'new', 'replied', 'completed'] : ['all', 'new', 'pending', 'confirmed', 'rescheduled', 'completed'];
+    pills(fWrap, opts, { selected: A.filter, labels: { all: 'All', ...STATUS }, onChange: v => { A.filter = v; renderAdmin(); } });
+  } else fWrap.hidden = true;
+  const ib = $('#inbox');
+  if (A.tab === 'vents') {
+    const rows = A.d.vents.slice().sort((a, b) => b.createdAt - a.createdAt).filter(v => A.filter === 'all' || v.status === A.filter);
+    ib.innerHTML = rows.map(v => `<li><button data-sel="${v.id}" aria-current="${A.sel === v.id}"><span class="row"><span class="nm">${esc(v.nickname)}</span>${badge(v.status)}${v.riskFlag ? '<span class="badge risk">⚠ Crisis words</span>' : ''}</span><span class="pv">${esc(v.message)}</span><span class="meta"><span class="tag">${esc(v.language)}</span><span class="tag">${esc(v.mood)}</span><span class="tag">${fmtTs(v.createdAt)}</span></span></button></li>`).join('') || '<li class="muted small center pad">Nothing here yet.</li>';
+  } else if (A.tab === 'bookings') {
+    const rows = bookingRows().filter(b => A.filter === 'all' || b.status === A.filter);
+    ib.innerHTML = rows.map(b => `<li><button data-sel="${b.id}" aria-current="${A.sel === b.id}"><span class="row"><span class="nm">${esc(b.name)}</span>${badge(b.status)}${b.riskFlag ? '<span class="badge risk">⚠ Crisis words</span>' : ''}</span><span class="pv">${fmtDate(b.date)}, ${esc(b.time)} · ${b.minutes} min · ${inr(b.pay?.amountPaid ?? b.amount)}</span><span class="meta"><span class="tag">${esc(b.language)}</span><span class="tag">${b.meeting === 'inperson' ? 'In person' : esc(b.mode)}</span>${b.pay ? `<span class="tag">${esc(METHOD_NAME[b.pay.method])}</span>` : ''}${b.rescheduleRequest ? '<span class="tag">Reschedule asked</span>' : ''}</span></button></li>`).join('') || '<li class="muted small center pad">No bookings yet.</li>';
+  } else if (A.tab === 'feedback') {
+    const pub = new Set(A.d.testimonials.map(x => x.id));
+    ib.innerHTML = A.d.feedback.slice().sort((a, b) => b.createdAt - a.createdAt).map(f => `<li><button data-sel="${f.id}" aria-current="${A.sel === f.id}"><span class="row"><span class="nm">${SCORE_EMOJI[f.score - 1]} ${f.score}/5</span>${pub.has(f.id) ? '<span class="badge st-confirmed">Published</span>' : ''}</span><span class="pv">${esc(f.text) || 'No comment'}</span><span class="meta"><span class="tag">${fmtTs(f.createdAt)}</span></span></button></li>`).join('') || '<li class="muted small center pad">No feedback yet.</li>';
+  } else ib.innerHTML = '<li class="muted small pad">Block dates or hours on the right. Booked slots lock automatically.</li>';
+  renderAdminMain();
+}
+$('#adminTabs').onclick = e => { const b = e.target.closest('[data-atab]'); if (!b) return; A.tab = b.dataset.atab; A.filter = 'all'; A.sel = null; A.msgUnsub?.(); A.msgUnsub = null; mainKey = ''; renderAdmin(); };
+$('#inbox').onclick = e => { const b = e.target.closest('[data-sel]'); if (!b) return; A.sel = b.dataset.sel; renderAdmin(); if (innerWidth < 900) $('#adminMain').scrollIntoView({ behavior: 'smooth' }); };
+const CRISIS_NOTE = '<p class="risk-note">⚠ This message contains crisis words. Reply soon, share Tele-MANAS 14416 / 112, and follow your crisis steps (CRISIS_PROTOCOL.md).</p>';
+function renderAdminMain() {
+  const main = $('#adminMain');
+  if (A.tab === 'slots') { mainKey = ''; return renderSlotAdmin(main); }
+  if (A.tab === 'feedback') { mainKey = ''; return renderFeedbackMain(main); }
+  const item = A.tab === 'vents' ? A.d.vents.find(v => v.id === A.sel) : bookingRows().find(b => b.id === A.sel);
+  if (!item) { mainKey = ''; A.msgUnsub?.(); A.msgUnsub = null; main.innerHTML = '<p class="muted center pad-lg">Select a message or booking.</p>'; return; }
+  const head = A.tab === 'vents'
+    ? `<h2>${esc(item.nickname)} ${badge(item.status)}</h2>${item.riskFlag ? CRISIS_NOTE : ''}<div class="am-details"><div><span>Reference</span>${esc(item.id)}</div><div><span>Language</span>${esc(item.language)}</div><div><span>Mood</span>${esc(item.mood)}</div><div><span>Wants reply</span>${item.wantsReply ? 'Yes' : 'No'}</div>${item.contact ? `<div><span>Email</span><a href="mailto:${esc(item.contact)}">${esc(item.contact)}</a></div>` : ''}<div><span>Received</span>${fmtTs(item.createdAt)}</div></div>
+       <div class="am-actions"><button class="btn btn-ghost btn-sm" data-act="vent-completed">Mark Completed</button><button class="btn btn-ghost btn-sm" data-act="vent-delete">Delete message</button></div>`
+    : `<h2>${esc(item.name)} ${badge(item.status)}</h2>${item.riskFlag ? CRISIS_NOTE : ''}<div class="am-details">
+        <div><span>Booking ID</span>${esc(item.id)}</div><div><span>Contact</span>${item.contactType === 'email' ? `<a href="mailto:${esc(item.contact)}">${esc(item.contact)}</a>` : `<a href="https://wa.me/${esc(item.contact.replace(/\D/g, ''))}" target="_blank" rel="noopener">${esc(item.contact)}</a>`}</div>
+        <div><span>Slot</span>${fmtDate(item.date)}, ${esc(item.time)}</div><div><span>Session</span>${item.minutes} min · ${esc(item.sessionName)}</div>
+        <div><span>Type</span>${item.meeting === 'inperson' ? 'In person' : 'Virtual · ' + esc(item.mode)}</div>${item.location ? `<div><span>Meet at</span>${esc(item.location)}</div>` : ''}
+        <div><span>Language</span>${esc(item.language)}</div><div><span>Topic</span>${esc(item.topic)}</div>
+        <div><span>Amount</span>${inr(item.pay?.amountPaid ?? item.amount)}${item.pay?.promo ? ' (' + esc(item.pay.promo) + ')' : ''}</div>
+        <div><span>Payment</span>${item.pay ? esc(METHOD_NAME[item.pay.method]) : 'Not submitted'}</div><div><span>UTR</span>${esc(item.pay?.utr || '—')}</div>
+        ${item.pay?.screenshot ? `<div><span>Screenshot</span><a href="#" data-act="shot">View</a></div>` : ''}
+       </div>
+       ${item.note ? `<p class="small" style="margin:0"><b>Note:</b> ${esc(item.note)}</p>` : ''}
+       ${item.rescheduleRequest ? `<p class="small" style="margin:0"><b>Reschedule request:</b> ${esc(item.rescheduleRequest)}</p>` : ''}
+       <div class="am-actions"><button class="btn btn-primary btn-sm" data-act="confirmed">Mark Paid & Confirmed</button><button class="btn btn-ghost btn-sm" data-act="completed">Mark Completed</button><button class="btn btn-ghost btn-sm" data-act="resched">Rescheduled</button><button class="btn btn-ghost btn-sm" data-act="block">Block Busy Date/Hour</button></div>
+       <div class="resched" id="reschedBox" hidden><input type="date" id="rsDate" min="${iso(new Date())}"><select class="inp" id="rsTime">${CONFIG.slots.map(s => `<option>${s}</option>`).join('')}</select><button class="btn btn-primary btn-sm" data-act="resched-save">Save new slot</button></div>`;
+  const key = A.tab + item.id;
+  if (mainKey !== key) {
+    mainKey = key;
+    main.innerHTML = `<div class="am-head" id="amHead"></div><div class="am-body" id="amBody"><div class="bubble note">Loading conversation…</div></div><div class="am-reply"><textarea id="aMsg" maxlength="3000" placeholder="Write a calm reply…"></textarea><button class="btn btn-primary" data-act="send">Send</button></div>`;
+    A.msgUnsub?.();
+    A.msgUnsub = store.listen(`threads/${item.id}/messages`, rows => {
+      const body = $('#amBody'); if (!body) return;
+      const first = item.message ? `<div class="bubble them">${esc(item.message)}<small>${esc(item.nickname)} · ${fmtTs(item.createdAt)}</small></div>` : `<div class="bubble note">Booking created ${fmtTs(item.createdAt)}</div>`;
+      body.innerHTML = first + (rows || []).sort((a, b) => a.ts - b.ts).map(m => `<div class="bubble ${m.from === 'listener' ? 'me' : 'them'}">${esc(m.text)}<small>${m.from === 'listener' ? 'You' : esc(item.nickname || item.name)} · ${fmtTs(m.ts)}</small></div>`).join('');
+      body.scrollTop = body.scrollHeight;
+    });
+  }
+  const box = $('#reschedBox'), wasOpen = box && !box.hidden;
+  $('#amHead').innerHTML = head;
+  if (wasOpen) $('#reschedBox').hidden = false;
+}
+$('#adminMain').addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'); if (!b) return; e.preventDefault();
+  const act = b.dataset.act, id = A.sel, now = Date.now();
+  const bk = A.tab === 'bookings' ? bookingRows().find(x => x.id === id) : null;
+  try {
+    if (act === 'send') {
+      const txt = $('#aMsg').value.trim(); if (!txt) return;
+      const ops = [['set', `threads/${id}/messages`, rid(12), { from: 'listener', text: txt.slice(0, 3000), ts: now }]];
+      if (A.tab === 'vents') ops.push(['update', 'vents', id, { status: 'replied', updatedAt: now }]);
+      await store.batch(ops); $('#aMsg').value = '';
+    } else if (act === 'vent-completed') await store.batch([['update', 'vents', id, { status: 'completed', updatedAt: now }]]);
+    else if (act === 'vent-delete') { if (!confirm('Permanently delete this message?')) return; A.sel = null; await store.batch([['delete', 'vents', id], ['delete', 'threads', id]]); }
+    else if (act === 'confirmed' || act === 'completed') {
+      await store.batch([['update', 'bookings', id, { status: act, updatedAt: now }], ['update', 'bookingStatus', id, { status: act, updatedAt: now }]]);
+      if (act === 'confirmed' && bk?.contactType === 'email') {
+        const ok = await sendEmail(CONFIG.emailjs.clientTemplateId, { ...emailParams(bk), amount: inr(bk.pay?.amountPaid ?? bk.amount), to_email: bk.contact, subject: `Payment received: your SafeSpace session is confirmed · ${fmtDate(bk.date)}, ${bk.time} IST`, status_line: 'Payment received and verified. Your session is confirmed. Your call/chat/video link (or the meeting spot for in-person) will be shared before your slot.' });
+        toast(ok ? 'Confirmed and email sent.' : 'Confirmed. Email not sent (EmailJS not configured).');
+      } else toast(`Marked ${STATUS[act]}.`);
+    } else if (act === 'resched') { const box = $('#reschedBox'); box.hidden = !box.hidden; }
+    else if (act === 'resched-save') {
+      const d = $('#rsDate').value, tm = $('#rsTime').value;
+      if (!d) return toast('Pick the new date.');
+      if (d === bk.date && tm === bk.time) return toast('That is the current slot.');
+      await store.batch([['delete', 'slotLocks', lockId(bk.date, bk.time)], ['create', 'slotLocks', lockId(d, tm), { date: d, time: tm }], ['update', 'bookings', id, { date: d, time: tm, status: 'rescheduled', updatedAt: now }], ['update', 'bookingStatus', id, { date: d, time: tm, status: 'rescheduled', rescheduleRequest: '', updatedAt: now }], ['set', `threads/${id}/messages`, rid(12), { from: 'listener', text: `Your session has been moved to ${fmtDate(d)}, ${tm} IST.`, ts: now }]]);
+      toast('Rescheduled.');
+      if (bk.contactType === 'email') sendEmail(CONFIG.emailjs.clientTemplateId, { ...emailParams({ ...bk, date: d, time: tm }), to_email: bk.contact, subject: `Your SafeSpace session was rescheduled · ${fmtDate(d)}, ${tm} IST`, status_line: 'Your session has been rescheduled to the new time below.' });
+    } else if (act === 'block') { A.tab = 'slots'; A.prefillDate = bk?.date || ''; A.sel = null; mainKey = ''; A.msgUnsub?.(); A.msgUnsub = null; renderAdmin(); }
+    else if (act === 'shot') { const w = open('', '_blank'); if (w) { const img = w.document.createElement('img'); img.src = bk.pay.screenshot; img.style.maxWidth = '100%'; w.document.title = id + ' screenshot'; w.document.body.appendChild(img); } }
+  } catch (err) { console.error(err); toast(err.message === 'already-exists' || err.code === 'permission-denied' ? 'That slot is already taken or not allowed.' : 'Action failed: ' + (err.code || err.message)); }
+});
+function renderSlotAdmin(main) {
+  const list = A.d.blocked.slice().sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).filter(x => x.date >= iso(new Date()));
+  main.innerHTML = `<div class="slot-admin"><h2 class="h3" style="margin:0">Manage Slots</h2><p class="muted small" style="margin:0">Block a whole day or a single hour. Visitors see it as unavailable instantly.</p>
+    <form id="blockForm"><label class="field"><span>Date</span><input type="date" id="blkDate" min="${iso(new Date())}" value="${esc(A.prefillDate)}" required></label>
+    <label class="field"><span>Time</span><select class="inp" id="blkTime"><option value="ALL">Whole day</option>${CONFIG.slots.map(s => `<option>${s}</option>`).join('')}</select></label>
+    <button class="btn btn-primary" type="submit">Block Busy Date/Hour</button></form>
+    <h3 class="h3" style="margin:8px 0 0">Blocked</h3><ul class="blocked-list">${list.map(x => `<li><span>${fmtDate(x.date)} · ${x.time === 'ALL' ? 'Whole day' : esc(x.time)}</span><button class="btn btn-ghost btn-sm" data-unblock="${x.id}" type="button">Unblock</button></li>`).join('') || '<li class="muted small">Nothing blocked.</li>'}</ul></div>`;
+  $('#blockForm').onsubmit = async e => { e.preventDefault(); const d = $('#blkDate').value, tm = $('#blkTime').value; A.prefillDate = d; try { await store.batch([['set', 'blocked', `${d}_${tm.replace(/[: ]/g, '')}`, { date: d, time: tm }]]); toast('Blocked.'); } catch (err) { toast('Failed: ' + (err.code || err.message)); } };
+  main.querySelector('.blocked-list').onclick = async e => { const b = e.target.closest('[data-unblock]'); if (b) await store.batch([['delete', 'blocked', b.dataset.unblock]]); };
+}
+function renderFeedbackMain(main) {
+  const f = A.d.feedback.find(x => x.id === A.sel);
+  if (!f) { main.innerHTML = '<p class="muted center pad-lg">Select feedback to read it or publish it on the homepage.</p>'; return; }
+  const pub = A.d.testimonials.some(x => x.id === f.id);
+  main.innerHTML = `<div class="slot-admin"><h2 class="h3" style="margin:0">${SCORE_EMOJI[f.score - 1]} ${f.score}/5 · ${fmtTs(f.createdAt)}</h2><p>${esc(f.text) || '<em>No comment</em>'}</p>
+    <div class="am-actions">${f.text ? `<button class="btn btn-primary btn-sm" id="pubBtn" type="button">${pub ? 'Unpublish from homepage' : 'Publish to homepage'}</button>` : ''}<button class="btn btn-ghost btn-sm" id="fbDel" type="button">Delete</button></div></div>`;
+  if ($('#pubBtn')) $('#pubBtn').onclick = () => store.batch([pub ? ['delete', 'testimonials', f.id] : ['set', 'testimonials', f.id, { score: f.score, text: f.text, before: '😔', createdAt: f.createdAt }]]);
+  $('#fbDel').onclick = async () => { if (confirm('Delete this feedback?')) { A.sel = null; await store.batch([['delete', 'feedback', f.id], ['delete', 'testimonials', f.id]]); } };
+}
+
+applyLang();
+updateSummary();
+route();

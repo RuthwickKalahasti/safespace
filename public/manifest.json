@@ -1,0 +1,11 @@
+{
+  "name": "SafeSpace · Peer Listening",
+  "short_name": "SafeSpace",
+  "description": "Confidential 1:1 active listening, anonymous venting and free self-care tools in 5 Indian languages.",
+  "start_url": "./#home",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F9F7F4",
+  "theme_color": "#5F7A61",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

@@ -1,0 +1,76 @@
+rules_version = '2';
+// SafeSpace Firestore rules. Admin = Ruthwick's Firebase Auth UID.
+// (Firebase console > Authentication > Users > copy "User UID").
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() { return request.auth != null && request.auth.uid == '8hnNiLMnFhejfVgduhdyYha5RKs2'; }
+    function d() { return request.resource.data; }
+    function str(v, max) { return v is string && v.size() <= max; }
+    function consented() { return d().consent is map && d().consent.adult == true && d().consent.version is string && d().keys().size() <= 40; }
+    function onlyKeys(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+
+    // Anonymous vents: anyone can create, only the listener can read/manage.
+    match /vents/{id} {
+      allow create: if consented() && d().status == 'new' && str(d().message, 5000) && d().message.size() > 0
+        && str(d().nickname, 40) && str(d().contact, 200) && str(d().language, 20) && str(d().mood, 40);
+      allow read, update, delete: if isAdmin();
+    }
+
+    // Full booking with personal details: create-only for visitors.
+    match /bookings/{id} {
+      allow create: if consented() && d().status == 'new' && d().id == id && str(d().name, 100) && d().name.size() > 0
+        && str(d().contact, 200) && str(d().note, 2000) && str(d().location, 200)
+        && d().meeting in ['virtual', 'inperson'] && d().amount is int && d().amount >= 500 && d().amount <= 2000
+        && d().minutes is int && d().minutes >= 30 && d().minutes <= 120;
+      allow read, update, delete: if isAdmin();
+    }
+
+    // Public status card (no personal data; contact is a SHA-256 hash). Readable only by exact Booking ID.
+    match /bookingStatus/{id} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if d().status == 'new' && str(d().contactHash, 64);
+      allow update: if isAdmin()
+        || (onlyKeys(['status', 'method', 'utr', 'amountPaid', 'updatedAt']) && resource.data.status in ['new', 'pending'] && d().status == 'pending'
+            && d().method in ['upi', 'bank', 'cash'] && str(d().utr, 100))
+        || (onlyKeys(['rescheduleRequest', 'updatedAt']) && str(d().rescheduleRequest, 500));
+      allow delete: if isAdmin();
+    }
+
+    // Payment submissions (UTR + optional compressed screenshot).
+    match /payments/{id} {
+      allow create: if exists(/databases/$(database)/documents/bookingStatus/$(d().bookingId))
+        && str(d().utr, 100) && d().method in ['upi', 'bank', 'cash']
+        && (!('screenshot' in d()) || str(d().screenshot, 900000));
+      allow read, delete: if isAdmin();
+    }
+
+    // One doc per booked slot; create fails if it already exists (prevents double booking).
+    match /slotLocks/{id} {
+      allow read: if true;
+      allow create: if d().keys().hasOnly(['date', 'time']) && id == d().date + '_' + d().time.replace('[: ]', '');
+      allow delete: if isAdmin();
+    }
+
+    match /blocked/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /testimonials/{id} { allow read: if true; allow write: if isAdmin(); }
+
+    match /feedback/{id} {
+      allow create: if d().score is int && d().score >= 1 && d().score <= 5 && str(d().text, 600);
+      allow read, delete: if isAdmin();
+    }
+
+    // Conversation threads, readable only by someone who knows the code.
+    match /threads/{code} {
+      allow get: if true;
+      allow create: if d().keys().hasOnly(['type', 'createdAt']) && d().type in ['vent', 'booking'];
+      allow list, update, delete: if isAdmin();
+      match /messages/{m} {
+        allow read: if exists(/databases/$(database)/documents/threads/$(code)) || isAdmin();
+        allow create: if (d().from == 'visitor' && str(d().text, 3000) && exists(/databases/$(database)/documents/threads/$(code)))
+          || (isAdmin() && d().from == 'listener');
+        allow delete: if isAdmin();
+      }
+    }
+  }
+}

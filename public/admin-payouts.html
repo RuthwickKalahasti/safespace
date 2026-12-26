@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Payouts · SafeSpace Admin</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+<style>
+:root{--bg:#F9F7F4;--surface:#fff;--surface-2:#F1EEE8;--text:#2C3333;--muted:#6B7270;--line:#E6E1D8;--sage:#5F7A61;--sage-600:#4E6750;--sage-100:#E6EDE4;--sage-50:#F1F5EF;--on-sage:#fff;--danger:#B5534A;--warn:#B5843A;--info:#4F7396;--radius:16px;--shadow:0 1px 2px rgba(44,51,51,.04),0 8px 24px rgba(44,51,51,.06);color-scheme:light}
+[data-theme=dark]{--bg:#1B2120;--surface:#232A29;--surface-2:#2A3231;--text:#E7E4DE;--muted:#A3AAA6;--line:#37403E;--sage:#8FAE90;--sage-600:#A3C1A4;--sage-100:#2E3B33;--sage-50:#26302B;--on-sage:#15201A;--danger:#E08B80;--warn:#D9AE6A;--info:#8FB2D3;--shadow:0 1px 2px rgba(0,0,0,.2),0 8px 24px rgba(0,0,0,.25);color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 Inter,system-ui,sans-serif;transition:background .3s,color .3s}
+h1,h2,h3,.brand,.kpi b{font-family:'Plus Jakarta Sans',Inter,sans-serif;line-height:1.25}
+[hidden]{display:none!important}
+.wrap{max-width:1320px;margin:0 auto;padding:0 20px}
+.top{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;justify-content:space-between;height:62px;gap:12px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.1rem;color:var(--text);text-decoration:none}
+.brand small{font:500 .8rem Inter;color:var(--muted)}
+.dot{width:22px;height:22px;border-radius:50%;background:var(--sage);box-shadow:inset 0 0 0 6px var(--sage-100)}
+.top-r{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.icon-btn{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--text);cursor:pointer;display:grid;place-items:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-weight:600;font-size:.9rem;padding:9px 16px;border-radius:999px;border:1.5px solid transparent;cursor:pointer;text-decoration:none;white-space:nowrap;transition:background .2s}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn-primary{background:var(--sage);color:var(--on-sage)}.btn-primary:hover:not(:disabled){background:var(--sage-600)}
+.btn-outline{border-color:var(--sage);color:var(--sage-600);background:transparent}.btn-outline:hover{background:var(--sage-50)}
+.btn-ghost{background:var(--surface-2);color:var(--text)}.btn-ghost:hover{background:var(--sage-100)}
+.btn-wa{background:#25D366;color:#08361C}
+.btn-xs{padding:5px 10px;font-size:.78rem}
+:focus-visible{outline:2px solid var(--sage);outline-offset:2px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+/* login */
+.login{min-height:calc(100vh - 62px);display:grid;place-items:center;padding:24px}
+.login .card{width:100%;max-width:400px;padding:32px}
+.login h1{margin:0 0 4px;font-size:1.5rem}.login p{color:var(--muted);margin:0 0 22px}
+.field{display:grid;gap:6px;margin-bottom:16px}.field span{font-weight:600;font-size:.88rem}
+input,select{font:inherit;padding:10px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--surface);color:var(--text);width:100%}
+input:focus,select:focus{border-color:var(--sage);outline:none}
+.err{color:var(--danger);font-size:.88rem;min-height:1.3em;margin:0 0 10px}
+.mode-note{font-size:.8rem;color:var(--muted);margin-top:14px;text-align:center}
+/* dashboard */
+.head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin:28px 0 18px}
+.head h1{margin:0;font-size:1.6rem}.head p{margin:2px 0 0;color:var(--muted)}
+.toggle{display:inline-flex;align-items:center;gap:8px;font-size:.88rem;cursor:pointer;user-select:none}
+.toggle input{width:auto;accent-color:var(--sage)}
+.src{font-size:.75rem;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--sage-100);color:var(--sage-600)}
+.src.mock{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+@media (max-width:960px){.kpis{grid-template-columns:repeat(2,1fr)}}
+.kpi{padding:20px}.kpi span{display:block;color:var(--muted);font-size:.85rem;font-weight:500}.kpi b{display:block;font-size:1.75rem;margin:6px 0 2px}.kpi small{color:var(--muted);font-size:.8rem}
+.kpi.ok b{color:var(--sage-600)}.kpi.warn b{color:var(--warn)}
+.charts{display:grid;grid-template-columns:1.6fr 1fr;gap:16px;margin-top:16px}
+@media (max-width:900px){.charts{grid-template-columns:1fr}}
+.chart-card{padding:20px}.chart-card h2{font-size:1.05rem;margin:0 0 12px}
+.chart-box{position:relative;height:280px}
+.table-card{margin:16px 0 40px;padding:20px}
+.tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.tools input[type=search]{flex:1;min-width:220px}.tools select{width:auto;min-width:140px}
+.tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:.86rem;min-width:1180px}
+th,td{padding:11px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+th{background:var(--surface-2);font-weight:600;font-size:.8rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;position:sticky;top:0;cursor:pointer;white-space:nowrap}
+th[aria-sort=ascending]::after{content:' ▲'}th[aria-sort=descending]::after{content:' ▼'}
+tbody tr:hover{background:var(--sage-50)}tbody tr:last-child td{border-bottom:0}
+td.num{text-align:right;font-variant-numeric:tabular-nums}th.num{text-align:right}
+.mono{font-family:ui-monospace,Consolas,monospace;font-size:.82rem}
+.nm b{display:block}.nm small{color:var(--muted)}
+.badge{display:inline-block;font-size:.74rem;font-weight:700;padding:4px 10px;border-radius:999px;white-space:nowrap}
+.b-new{background:var(--surface-2);color:var(--muted)}
+.b-pending{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.b-confirmed{background:var(--sage-100);color:var(--sage-600)}
+.b-completed{background:color-mix(in srgb,var(--info) 16%,transparent);color:var(--info)}
+.b-rescheduled{background:color-mix(in srgb,#8A6FB0 16%,transparent);color:#8A6FB0}
+.acts{display:flex;gap:6px;flex-wrap:nowrap}
+.empty{text-align:center;color:var(--muted);padding:30px}
+.foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:.85rem;margin-top:12px}
+.backup-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 18px;margin:0 0 16px;border-radius:14px;border:1px solid color-mix(in srgb,var(--warn) 35%,transparent);background:color-mix(in srgb,var(--warn) 10%,transparent);font-size:.9rem}
+.backup-bar.ok{border-color:var(--sage-100);background:var(--sage-50)}
+.income{margin-top:16px;padding:20px}
+.income-h{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.income-h h2{font-size:1.05rem;margin:0}.income-h .r{display:flex;gap:8px;flex-wrap:wrap}.income-h select{width:auto}
+.inc-tbl{min-width:0;font-size:.88rem}.inc-tbl th{cursor:default;position:static}
+.inc-tbl tfoot td{font-weight:700;background:var(--surface-2)}
+.inc-note{color:var(--muted);font-size:.8rem;margin:10px 0 0}
+.mbar{height:8px;border-radius:99px;background:var(--sage);opacity:.75;min-width:2px;transition:width .8s cubic-bezier(.2,.7,.2,1)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,40px);background:var(--text);color:var(--bg);padding:11px 20px;border-radius:999px;font-size:.9rem;opacity:0;pointer-events:none;transition:all .3s;z-index:50;max-width:90vw;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="index.html#home"><span class="dot"></span>SafeSpace <small>Payouts</small></a>
+  <div class="top-r">
+    <a class="btn btn-ghost btn-xs" href="index.html#admin">Full admin inbox</a>
+    <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch to Evening Calm">🌙</button>
+    <button class="btn btn-outline btn-xs" id="logoutBtn" type="button" hidden>Log out</button>
+  </div>
+</div></header>
+
+<!-- Login -->
+<section class="login" id="loginView">
+  <form class="card" id="loginForm" novalidate>
+    <h1>Admin login</h1>
+    <p>Private payouts and bookings tracker.</p>
+    <label class="field"><span>Email</span><input type="email" id="email" autocomplete="username" required></label>
+    <label class="field"><span>Password</span><input type="password" id="password" autocomplete="current-password" required></label>
+    <p class="err" id="loginErr" role="alert"></p>
+    <button class="btn btn-primary" style="width:100%" type="submit" id="loginBtn">Log in</button>
+    <p class="mode-note" id="modeNote"></p>
+  </form>
+</section>
+
+<!-- Dashboard -->
+<main class="wrap" id="dash" hidden>
+  <div class="head">
+    <div><h1>Payouts & bookings</h1><p id="updated">Loading…</p></div>
+    <div class="top-r">
+      <span class="src" id="srcBadge">Live data</span>
+      <label class="toggle"><input type="checkbox" id="mockToggle"> Preview with sample data</label>
+    </div>
+  </div>
+
+  <div class="backup-bar" id="backupBar"><span id="backupMsg">Back up your data regularly.</span><button class="btn btn-outline btn-xs" id="backupBtn" type="button">⬇ Download full backup</button></div>
+  <section class="kpis" aria-label="Summary">
+    <div class="card kpi"><span>Total bookings</span><b id="kTotal">0</b><small id="kTotalSub"></small></div>
+    <div class="card kpi ok"><span>Confirmed revenue</span><b id="kRev">₹0</b><small>Confirmed + completed</small></div>
+    <div class="card kpi warn"><span>Pending verification</span><b id="kPend">₹0</b><small id="kPendSub"></small></div>
+    <div class="card kpi"><span>Total hours booked</span><b id="kHours">0</b><small id="kHoursSub"></small></div>
+  </section>
+
+  <section class="charts">
+    <div class="card chart-card"><h2>Revenue & sessions by language</h2><div class="chart-box"><canvas id="langChart" aria-label="Revenue and sessions by language"></canvas></div></div>
+    <div class="card chart-card"><h2>Payment status</h2><div class="chart-box"><canvas id="statusChart" aria-label="Payment status breakdown"></canvas></div></div>
+  </section>
+
+  <section class="card income" aria-labelledby="incH">
+    <div class="income-h"><h2 id="incH">Income records (for your tax return)</h2>
+      <div class="r"><select id="fy" aria-label="Financial year"></select><button class="btn btn-ghost btn-xs" id="incCsv" type="button">⬇ Income CSV</button></div></div>
+    <div class="tbl-wrap"><table class="inc-tbl"><thead><tr><th>Month</th><th class="num">Paid sessions</th><th class="num">Hours</th><th class="num">UPI</th><th class="num">Bank</th><th class="num">Cash</th><th class="num">Total (₹)</th><th style="width:22%"></th></tr></thead>
+      <tbody id="incRows"></tbody><tfoot id="incFoot"></tfoot></table></div>
+    <p class="inc-note">Counts confirmed and completed sessions by session date, Indian financial year (April to March). Keep this with your UTR proofs. Ask a CA how to report it; GST registration is only needed above the turnover limit.</p>
+  </section>
+
+  <section class="card table-card">
+    <div class="tools">
+      <input type="search" id="q" placeholder="Search booking ID, name, UTR, contact…" aria-label="Search">
+      <select id="fStatus" aria-label="Status"><option value="">All statuses</option></select>
+      <select id="fLang" aria-label="Language"><option value="">All languages</option></select>
+      <select id="fMethod" aria-label="Payment method"><option value="">All methods</option><option value="upi">UPI</option><option value="bank">Bank</option><option value="cash">Cash</option><option value="none">Not paid yet</option></select>
+      <button class="btn btn-primary" id="csvBtn" type="button">⬇ Export CSV</button>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr>
+          <th data-sort="id">Booking ID</th><th data-sort="name">Name / Alias</th><th data-sort="slot">Date & Slot</th><th data-sort="minutes" class="num">Duration</th>
+          <th data-sort="language">Language</th><th data-sort="amount" class="num">Amount (₹)</th><th data-sort="method">Method</th><th data-sort="utr">UTR / Txn ID</th>
+          <th data-sort="status">Status</th><th>Actions</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="foot"><span id="shown"></span><span id="shownSum"></span></div>
+  </section>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module">
+// Firebase settings live in config.js (CONFIG.firebase). For a fresh project, replace the
+// placeholder values there: apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId.
+import { CONFIG } from './config.js';
+import { createStore } from './data.js';
+import { countUp } from './motion.js';
+
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const inr = n => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
+const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3000); };
+const LANGS = ['English', 'Telugu', 'Tamil', 'Hindi', 'Kannada'];
+const STATUS = { new: 'Awaiting Payment', pending: 'Pending Verification', confirmed: 'Confirmed', completed: 'Completed', rescheduled: 'Rescheduled' };
+const METHOD = { upi: 'UPI', bank: 'Bank', cash: 'Cash' };
+const fmtDate = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+const slotKey = r => `${r.date || ''} ${String(new Date('1970-01-01 ' + (r.time || '12:00 AM')).getTime()).padStart(12, '0')}`;
+
+/* ---------- theme ---------- */
+const setTheme = t => { document.documentElement.dataset.theme = t; localStorage.setItem('ss_theme', t); $('#themeBtn').textContent = t === 'dark' ? '☀️' : '🌙'; if (S.rows) drawCharts(); };
+const S = { live: { bookings: [], bookingStatus: [], payments: [] }, mock: false, rows: null, sort: ['slot', -1], charts: {} };
+setTheme(localStorage.getItem('ss_theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+$('#themeBtn').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+
+/* ---------- auth ---------- */
+const store = await createStore(CONFIG);
+$('#modeNote').textContent = store.live ? `Connected to Firebase project ${CONFIG.firebase.projectId}` : 'Demo mode (no Firebase keys): use password "demo".';
+let unsubs = [];
+store.onAuth(user => {
+  $('#loginView').hidden = !!user; $('#dash').hidden = !user; $('#logoutBtn').hidden = !user;
+  unsubs.forEach(u => u?.()); unsubs = [];
+  if (user) unsubs = ['bookings', 'bookingStatus', 'payments'].map(c => store.listen(c, (rows, err) => {
+    if (err) { toast(err.code === 'permission-denied' ? 'This account is not the admin. Access denied.' : 'Could not load data: ' + err.message); return; }
+    S.live[c] = rows || []; refresh();
+  }));
+});
+$('#loginForm').onsubmit = async e => {
+  e.preventDefault(); const btn = $('#loginBtn'); $('#loginErr').textContent = ''; btn.disabled = true; btn.textContent = 'Logging in…';
+  try { await store.signIn($('#email').value.trim(), $('#password').value); }
+  catch (err) { $('#loginErr').textContent = /invalid|wrong|not-found|credential/i.test(err.code || err.message) ? 'Email or password is incorrect.' : (err.message || 'Login failed.'); }
+  finally { btn.disabled = false; btn.textContent = 'Log in'; }
+};
+$('#logoutBtn').onclick = () => store.signOut();
+
+/* ---------- data ---------- */
+function liveRows() {
+  const st = Object.fromEntries(S.live.bookingStatus.map(s => [s.id, s]));
+  const pays = {}; S.live.payments.forEach(p => { if (!pays[p.bookingId] || p.createdAt > pays[p.bookingId].createdAt) pays[p.bookingId] = p; });
+  return S.live.bookings.map(b => { const s = st[b.id] || {}, p = pays[b.id];
+    return { id: b.id, name: b.name, contact: b.contact, contactType: b.contactType, date: s.date || b.date, time: s.time || b.time, minutes: b.minutes, language: b.language, mode: b.mode, meeting: b.meeting,
+      amount: p?.amountPaid ?? s.amountPaid ?? b.amount, listAmount: b.amount, method: p?.method || s.method || '', utr: p?.utr || s.utr || '', promo: p?.promo || '', status: s.status || b.status || 'new', createdAt: b.createdAt, raw: b };
+  });
+}
+function mockRows() {
+  if (S.mockData) return S.mockData;
+  const names = ['Ananya', 'Rahul K', 'Anonymous', 'Priya S', 'Kiran', 'Meera', 'Arjun', 'Sneha', 'Quiet Owl', 'Vikram', 'Lakshmi', 'Faiz', 'Divya', 'Harsha', 'Nila', 'Rohan', 'Kavya', 'Sky', 'Deepak', 'Aisha', 'Manoj', 'Tara'];
+  const st = ['pending', 'confirmed', 'completed', 'completed', 'confirmed', 'pending', 'rescheduled', 'new', 'completed', 'confirmed'];
+  const times = ['10:00 AM', '11:30 AM', '2:00 PM', '4:00 PM', '6:30 PM', '8:00 PM', '9:30 PM']; let seed = 7; const r = n => (seed = (seed * 9301 + 49297) % 233280) % n;
+  S.mockData = names.map((n, i) => { const mins = [30, 45, 60, 60, 90, 120][r(6)]; const status = st[i % st.length]; const method = status === 'new' ? '' : ['upi', 'upi', 'upi', 'bank', 'cash'][r(5)];
+    const d = new Date(); d.setDate(d.getDate() - 20 + i * 2);
+    return { id: 'SB-' + (Math.random().toString(36).slice(2, 10)).toUpperCase(), name: n, contact: i % 2 ? 'sample' + i + '@example.com' : '98' + String(10000000 + i * 1234567).slice(0, 8), contactType: i % 2 ? 'email' : 'whatsapp',
+      date: d.toLocaleDateString('en-CA'), time: times[r(7)], minutes: mins, language: LANGS[r(5)], mode: ['Text', 'Voice', 'Video'][r(3)], meeting: method === 'cash' ? 'inperson' : 'virtual',
+      amount: Math.min(2000, Math.round(mins / 30 * 500)), method, utr: method === 'cash' ? 'CASH' : method ? String(400000000000 + r(99999) * 1000003).slice(0, 12) : '', status, createdAt: d.getTime() };
+  });
+  return S.mockData;
+}
+
+/* ---------- render ---------- */
+const PAID = ['confirmed', 'completed'];
+function refresh() {
+  S.rows = S.mock ? mockRows() : liveRows();
+  $('#srcBadge').textContent = S.mock ? 'Sample data' : 'Live data'; $('#srcBadge').classList.toggle('mock', S.mock);
+  $('#updated').textContent = (S.mock ? 'Showing sample data for preview. Actions do not save. ' : '') + 'Updated ' + new Date().toLocaleTimeString('en-IN', { timeStyle: 'short' });
+  fillFilters(); drawKpis(); drawCharts(); drawTable(); drawIncome(); drawBackup();
+}
+function fillFilters() {
+  const keep = (sel, opts) => { const el = $(sel), v = el.value, first = el.options[0].outerHTML; el.innerHTML = first + opts.map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join(''); el.value = v; };
+  keep('#fStatus', Object.entries(STATUS));
+  keep('#fLang', LANGS.map(l => [l, l]));
+}
+function drawKpis() {
+  const R = S.rows, sum = (a, f) => a.reduce((s, x) => s + (Number(f(x)) || 0), 0);
+  const paid = R.filter(r => PAID.includes(r.status)), pend = R.filter(r => r.status === 'pending');
+  const mins = sum(R, r => r.minutes);
+  countUp($('#kTotal'), R.length); $('#kTotalSub').textContent = `${paid.length} paid · ${R.filter(r => r.status === 'new').length} awaiting payment`;
+  countUp($('#kRev'), sum(paid, r => r.amount), inr);
+  countUp($('#kPend'), sum(pend, r => r.amount), inr); $('#kPendSub').textContent = `${pend.length} booking${pend.length === 1 ? '' : 's'} to verify`;
+  countUp($('#kHours'), mins / 60, n => n.toFixed(mins % 60 ? 1 : 0)); $('#kHoursSub').textContent = `${+(sum(paid, r => r.minutes) / 60).toFixed(1)} h paid · avg ${R.length ? Math.round(mins / R.length) : 0} min`;
+}
+function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+async function drawCharts() {
+  if (!window.Chart) { await new Promise(r => { const i = setInterval(() => { if (window.Chart) { clearInterval(i); r(); } }, 100); setTimeout(() => { clearInterval(i); r(); }, 8000); }); if (!window.Chart) return; }
+  const R = S.rows, text = css('--text'), muted = css('--muted'), line = css('--line');
+  Chart.defaults.font.family = 'Inter, system-ui, sans-serif'; Chart.defaults.color = muted;
+  const rev = LANGS.map(l => R.filter(r => r.language === l && PAID.includes(r.status)).reduce((s, r) => s + (+r.amount || 0), 0));
+  const cnt = LANGS.map(l => R.filter(r => r.language === l).length);
+  S.charts.lang?.destroy(); S.charts.status?.destroy();
+  S.charts.lang = new Chart($('#langChart'), {
+    data: { labels: LANGS, datasets: [
+      { type: 'bar', label: 'Confirmed revenue (₹)', data: rev, backgroundColor: css('--sage'), borderRadius: 8, yAxisID: 'y', order: 2 },
+      { type: 'bar', label: 'Sessions', data: cnt, backgroundColor: css('--sage-100'), borderColor: css('--sage'), borderWidth: 1.5, borderRadius: 8, yAxisID: 'y1', order: 1 } ] },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { labels: { color: text, usePointStyle: true } }, tooltip: { callbacks: { label: c => c.dataset.yAxisID === 'y' ? ` Revenue: ${inr(c.raw)}` : ` Sessions: ${c.raw}` } } },
+      scales: { x: { grid: { display: false }, ticks: { color: text } }, y: { beginAtZero: true, grid: { color: line }, ticks: { callback: v => '₹' + v.toLocaleString('en-IN') }, title: { display: true, text: 'Revenue' } },
+        y1: { beginAtZero: true, position: 'right', grid: { display: false }, ticks: { precision: 0 }, title: { display: true, text: 'Sessions' } } } } });
+  const keys = ['pending', 'confirmed', 'completed', 'rescheduled', 'new'];
+  const colors = [css('--warn'), css('--sage'), css('--info'), '#8A6FB0', css('--line')];
+  S.charts.status = new Chart($('#statusChart'), { type: 'doughnut',
+    data: { labels: keys.map(k => STATUS[k]), datasets: [{ data: keys.map(k => R.filter(r => r.status === k).length), backgroundColor: colors, borderColor: css('--surface'), borderWidth: 3 }] },
+    options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { position: 'bottom', labels: { color: text, usePointStyle: true, padding: 14 } } } } });
+}
+function filtered() {
+  const q = $('#q').value.trim().toLowerCase(), fs = $('#fStatus').value, fl = $('#fLang').value, fm = $('#fMethod').value;
+  const [k, dir] = S.sort;
+  const val = r => k === 'slot' ? slotKey(r) : k === 'amount' || k === 'minutes' ? +r[k] || 0 : String(r[k] ?? '').toLowerCase();
+  return S.rows.filter(r => (!fs || r.status === fs) && (!fl || r.language === fl) && (!fm || (fm === 'none' ? !r.method : r.method === fm))
+    && (!q || [r.id, r.name, r.utr, r.contact, r.language, r.mode].some(v => String(v ?? '').toLowerCase().includes(q))))
+    .sort((a, b) => { const x = val(a), y = val(b); return (x > y ? 1 : x < y ? -1 : 0) * dir; });
+}
+function waLink(r) {
+  if (r.contactType !== 'whatsapp') return `mailto:${encodeURIComponent(r.contact || '')}?subject=${encodeURIComponent('Your SafeSpace session ' + r.id)}`;
+  let n = String(r.contact || '').replace(/\D/g, ''); if (n.length === 10) n = '91' + n;
+  const msg = `Hi ${r.name}, this is ${CONFIG.ownerName} from SafeSpace about your booking ${r.id} on ${fmtDate(r.date)}, ${r.time} IST (${r.minutes} min, ${r.language}).`;
+  return `https://wa.me/${n}?text=${encodeURIComponent(msg)}`;
+}
+function drawTable() {
+  const rows = filtered();
+  $$('th[data-sort]').forEach(th => th.setAttribute('aria-sort', th.dataset.sort === S.sort[0] ? (S.sort[1] > 0 ? 'ascending' : 'descending') : 'none'));
+  $('#rows').innerHTML = rows.length ? rows.map(r => `<tr>
+    <td class="mono">${esc(r.id)}</td>
+    <td class="nm"><b>${esc(r.name)}</b><small>${esc(r.mode || '')}${r.meeting === 'inperson' ? ' · In person' : ''}</small></td>
+    <td>${fmtDate(r.date)}<br><small class="nm"><small>${esc(r.time || '')} IST</small></small></td>
+    <td class="num">${r.minutes} min</td>
+    <td>${esc(r.language)}</td>
+    <td class="num"><b>${inr(r.amount)}</b>${r.promo ? `<br><small class="nm"><small>${esc(r.promo)}</small></small>` : ''}</td>
+    <td>${METHOD[r.method] || '<span class="nm"><small>—</small></span>'}</td>
+    <td class="mono">${esc(r.utr || '—')}</td>
+    <td><span class="badge b-${esc(r.status)}">${STATUS[r.status] || esc(r.status)}</span></td>
+    <td><div class="acts">
+      <button class="btn btn-primary btn-xs" data-act="confirmed" data-id="${esc(r.id)}" ${['new', 'pending'].includes(r.status) ? '' : 'disabled'}>Verify & Confirm</button>
+      <button class="btn btn-ghost btn-xs" data-act="completed" data-id="${esc(r.id)}" ${['confirmed', 'rescheduled'].includes(r.status) ? '' : 'disabled'}>Mark Completed</button>
+      <a class="btn ${r.contactType === 'whatsapp' ? 'btn-wa' : 'btn-ghost'} btn-xs" href="${esc(waLink(r))}" target="_blank" rel="noopener">${r.contactType === 'whatsapp' ? 'Open WhatsApp' : 'Email'}</a>
+    </div></td></tr>`).join('') : `<tr><td colspan="10" class="empty">${S.rows.length ? 'No bookings match these filters.' : 'No bookings yet. Turn on "Preview with sample data" to see how this looks.'}</td></tr>`;
+  $('#shown').textContent = `Showing ${rows.length} of ${S.rows.length}`;
+  $('#shownSum').textContent = `Filtered total: ${inr(rows.reduce((s, r) => s + (+r.amount || 0), 0))} · paid ${inr(rows.filter(r => PAID.includes(r.status)).reduce((s, r) => s + (+r.amount || 0), 0))}`;
+}
+
+/* ---------- actions ---------- */
+async function sendConfirmEmail(r) {
+  const e = CONFIG.emailjs || {}; if (!e.publicKey || !e.serviceId || !e.clientTemplateId || r.contactType !== 'email') return null;
+  const b = r.raw || r;
+  const params = { booking_id: r.id, name: r.name, contact: r.contact, contact_type: r.contactType, meeting_type: r.meeting === 'inperson' ? 'In person' : 'Virtual', mode: r.mode, language: r.language,
+    session: `${b.sessionName || 'Session'} (${r.minutes} min)`, date: fmtDate(r.date), time: r.time + ' IST', amount: inr(r.amount), topic: b.topic || '', note: b.note || '—', location: b.location || '—',
+    owner_name: CONFIG.ownerName, owner_email: CONFIG.ownerEmail, site_url: location.origin, whatsapp: CONFIG.whatsappNumber, to_email: r.contact,
+    subject: `Payment received: your SafeSpace session is confirmed · ${fmtDate(r.date)}, ${r.time} IST`,
+    status_line: 'Payment received and verified. Your session is confirmed. Your call/chat/video link (or the meeting spot for in-person) will be shared before your slot.' };
+  try { const res = await fetch('https://api.emailjs.com/api/v1.0/email/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service_id: e.serviceId, template_id: e.clientTemplateId, user_id: e.publicKey, template_params: params }) }); return res.ok; }
+  catch { return false; }
+}
+$('#rows').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const r = S.rows.find(x => x.id === b.dataset.id); if (!r) return; const act = b.dataset.act;
+  const q = act === 'confirmed' ? `Confirm payment of ${inr(r.amount)} for ${r.name} (${r.id})?${r.utr && r.utr !== 'CASH' ? `\nUTR: ${r.utr}\n\nCheck this UTR in your PhonePe/bank app first.` : ''}` : `Mark ${r.name}'s session (${r.id}) as completed?`;
+  if (!confirm(q)) return;
+  if (S.mock) { r.status = act; refresh(); return toast(`Sample data: marked ${STATUS[act]} (not saved).`); }
+  b.disabled = true;
+  try {
+    const now = Date.now();
+    await store.batch([['update', 'bookings', r.id, { status: act, updatedAt: now }], ['update', 'bookingStatus', r.id, { status: act, updatedAt: now }]]);
+    if (act === 'confirmed') { const ok = await sendConfirmEmail(r); toast(ok ? 'Confirmed and confirmation email sent.' : ok === false ? 'Confirmed. Email failed to send.' : r.contactType === 'whatsapp' ? 'Confirmed. Send them a WhatsApp message.' : 'Confirmed. Email not configured.'); }
+    else toast('Marked completed.');
+  } catch (err) { b.disabled = false; toast('Could not update: ' + (err.code || err.message)); }
+});
+$$('th[data-sort]').forEach(th => th.onclick = () => { const k = th.dataset.sort; S.sort = [k, S.sort[0] === k ? -S.sort[1] : 1]; drawTable(); });
+['#q', '#fStatus', '#fLang', '#fMethod'].forEach(s => $(s).addEventListener('input', drawTable));
+$('#mockToggle').onchange = e => { S.mock = e.target.checked; refresh(); };
+
+function csvCell(v) { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }
+function download(text, name, type) { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type })), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+
+/* ---------- income records (Indian FY, April-March) ---------- */
+const fyOf = d => { const [y, m] = String(d || '').split('-').map(Number); return y ? (m >= 4 ? y : y - 1) : null; };
+const fyLabel = y => `FY ${y}-${String(y + 1).slice(2)}`;
+function incomeData() {
+  const fy = +$('#fy').value; const months = [];
+  for (let i = 0; i < 12; i++) { const m = (3 + i) % 12 + 1, y = m >= 4 ? fy : fy + 1; months.push({ key: `${y}-${String(m).padStart(2, '0')}`, label: new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }), n: 0, mins: 0, upi: 0, bank: 0, cash: 0, other: 0, total: 0 }); }
+  const idx = Object.fromEntries(months.map((m, i) => [m.key, i]));
+  S.rows.filter(r => PAID.includes(r.status) && fyOf(r.date) === fy).forEach(r => { const m = months[idx[String(r.date).slice(0, 7)]]; if (!m) return; const a = +r.amount || 0;
+    m.n++; m.mins += +r.minutes || 0; m.total += a; m[['upi', 'bank', 'cash'].includes(r.method) ? r.method : 'other'] += a; });
+  return months;
+}
+function drawIncome() {
+  const sel = $('#fy'), years = [...new Set([...S.rows.map(r => fyOf(r.date)).filter(Boolean), fyOf(new Date().toLocaleDateString('en-CA'))])].sort((a, b) => b - a);
+  const keep = sel.value; sel.innerHTML = years.map(y => `<option value="${y}">${fyLabel(y)}</option>`).join('');
+  sel.value = years.includes(+keep) ? keep : String(years[0]);
+  const M = incomeData(), max = Math.max(1, ...M.map(m => m.total));
+  const T = M.reduce((t, m) => { for (const k of ['n', 'mins', 'upi', 'bank', 'cash', 'total']) t[k] += m[k]; return t; }, { n: 0, mins: 0, upi: 0, bank: 0, cash: 0, total: 0 });
+  const h = m => (m / 60).toFixed(m % 60 ? 1 : 0), c = v => v ? inr(v) : '—';
+  $('#incRows').innerHTML = M.map(m => `<tr><td>${m.label}</td><td class="num">${m.n || '—'}</td><td class="num">${m.mins ? h(m.mins) : '—'}</td><td class="num">${c(m.upi)}</td><td class="num">${c(m.bank)}</td><td class="num">${c(m.cash)}</td><td class="num"><b>${c(m.total)}</b></td><td><div class="mbar" style="width:${m.total / max * 100}%"></div></td></tr>`).join('');
+  $('#incFoot').innerHTML = `<tr><td>${fyLabel(+sel.value)} total</td><td class="num">${T.n}</td><td class="num">${h(T.mins)}</td><td class="num">${inr(T.upi)}</td><td class="num">${inr(T.bank)}</td><td class="num">${inr(T.cash)}</td><td class="num">${inr(T.total)}</td><td></td></tr>`;
+}
+$('#fy').onchange = drawIncome;
+$('#incCsv').onclick = () => {
+  const M = incomeData(), fy = +$('#fy').value;
+  const lines = [['Month', 'Paid sessions', 'Hours', 'UPI (INR)', 'Bank (INR)', 'Cash (INR)', 'Total (INR)'], ...M.map(m => [m.label, m.n, (m.mins / 60).toFixed(2), m.upi, m.bank, m.cash, m.total])];
+  const t = M.reduce((a, m) => [a[0] + m.n, a[1] + m.mins, a[2] + m.upi, a[3] + m.bank, a[4] + m.cash, a[5] + m.total], [0, 0, 0, 0, 0, 0]);
+  lines.push([fyLabel(fy) + ' total', t[0], (t[1] / 60).toFixed(2), t[2], t[3], t[4], t[5]], [], ['Booking ID', 'Session date', 'Amount (INR)', 'Method', 'UTR / Transaction ID', 'Status']);
+  S.rows.filter(r => PAID.includes(r.status) && fyOf(r.date) === fy).sort((a, b) => String(a.date).localeCompare(b.date)).forEach(r => lines.push([r.id, r.date, r.amount, METHOD[r.method] || '', r.utr || '', STATUS[r.status]]));
+  download('\uFEFF' + lines.map(l => l.map(csvCell).join(',')).join('\r\n'), `safespace-income-${fyLabel(fy).replace(/\s/g, '')}${S.mock ? '-sample' : ''}.csv`, 'text/csv;charset=utf-8');
+  toast('Income CSV downloaded.');
+};
+
+/* ---------- full backup ---------- */
+const BKEY = 'ss_last_backup';
+function drawBackup() {
+  const last = +localStorage.getItem(BKEY) || 0, days = last ? Math.floor((Date.now() - last) / 864e5) : null, ok = days !== null && days < 30;
+  $('#backupBar').classList.toggle('ok', ok);
+  $('#backupMsg').innerHTML = days === null ? '<b>No backup yet.</b> Download one and save it to Google Drive. Deleted data in Firestore cannot be recovered.'
+    : ok ? `Last backup ${days === 0 ? 'today' : days + ' day' + (days === 1 ? '' : 's') + ' ago'} from this browser. Next one due in ${30 - days} days.`
+    : `<b>Last backup was ${days} days ago.</b> Time to download a fresh one.`;
+}
+const snapshot = c => new Promise(res => { let u = null, done = false; u = store.listen(c, (rows, err) => { if (done) return; done = true; setTimeout(() => u?.(), 0); res(err ? { error: err.code || err.message } : rows || []); }); });
+$('#backupBtn').onclick = async () => {
+  if (S.mock) return toast('Turn off sample data to back up your real data.');
+  const btn = $('#backupBtn'); btn.disabled = true; btn.textContent = 'Preparing…';
+  try {
+    const out = { app: 'SafeSpace', project: CONFIG.firebase.projectId, exportedAt: new Date().toISOString(), collections: {} };
+    for (const c of ['bookings', 'bookingStatus', 'payments', 'vents', 'feedback', 'testimonials', 'blocked', 'slotLocks']) out.collections[c] = await snapshot(c);
+    const n = Object.values(out.collections).reduce((t, v) => t + (Array.isArray(v) ? v.length : 0), 0);
+    download(JSON.stringify(out, null, 2), `safespace-backup-${new Date().toLocaleDateString('en-CA')}.json`, 'application/json');
+    localStorage.setItem(BKEY, Date.now()); drawBackup(); toast(`Backup downloaded (${n} records). Save it somewhere safe.`);
+  } catch (err) { toast('Backup failed: ' + (err.code || err.message)); }
+  finally { btn.disabled = false; btn.textContent = '⬇ Download full backup'; }
+};
+
+/* ---------- CSV ---------- */
+$('#csvBtn').onclick = () => {
+  const rows = filtered(); if (!rows.length) return toast('Nothing to export with these filters.');
+  const cols = [['Booking ID', r => r.id], ['Name / Alias', r => r.name], ['Contact', r => r.contact], ['Date', r => r.date], ['Slot (IST)', r => r.time], ['Duration (min)', r => r.minutes], ['Language', r => r.language], ['Mode', r => r.mode],
+    ['Meeting', r => r.meeting === 'inperson' ? 'In person' : 'Virtual'], ['Amount (INR)', r => r.amount], ['Promo', r => r.promo || ''], ['Payment Method', r => METHOD[r.method] || ''], ['UTR / Transaction ID', r => r.utr || ''], ['Status', r => STATUS[r.status] || r.status],
+    ['Booked On', r => r.createdAt ? new Date(r.createdAt).toLocaleString('en-IN') : '']];
+  const csv = '\uFEFF' + [cols.map(c => c[0]), ...rows.map(r => cols.map(c => c[1](r)))].map(l => l.map(csvCell).join(',')).join('\r\n');
+  download(csv, `safespace-payouts-${new Date().toLocaleDateString('en-CA')}${S.mock ? '-sample' : ''}.csv`, 'text/csv;charset=utf-8');
+  toast(`Exported ${rows.length} rows.`);
+};
+</script>
+</body>
+</html>

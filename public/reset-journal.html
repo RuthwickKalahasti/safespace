@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Reset & Mood Journal · SafeSpace</title>
+<meta name="description" content="A free, private breathing reset and mood journal. No login. Entries are saved only on your device.">
+<meta name="theme-color" content="#F9F7F4">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F9F7F4;--surface:#fff;--surface-2:#F1EEE8;--text:#2C3333;--muted:#6B7270;--line:#E6E1D8;--sage:#5F7A61;--sage-600:#4E6750;--sage-100:#E6EDE4;--sage-50:#F1F5EF;--on-sage:#fff;--danger:#B5534A;--radius:16px;--shadow:0 1px 2px rgba(44,51,51,.04),0 8px 24px rgba(44,51,51,.06);color-scheme:light}
+[data-theme=dark]{--bg:#1B2120;--surface:#232A29;--surface-2:#2A3231;--text:#E7E4DE;--muted:#A3AAA6;--line:#37403E;--sage:#8FAE90;--sage-600:#A3C1A4;--sage-100:#2E3B33;--sage-50:#26302B;--on-sage:#15201A;--danger:#E08B80;--shadow:0 1px 2px rgba(0,0,0,.2),0 8px 24px rgba(0,0,0,.25);color-scheme:dark}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 Inter,system-ui,sans-serif;transition:background .3s,color .3s}
+h1,h2,h3,.brand{font-family:'Plus Jakarta Sans',Inter,sans-serif;line-height:1.25}
+a{color:var(--sage-600)}
+[hidden]{display:none!important}
+.wrap{max-width:760px;margin:0 auto;padding:0 20px}
+.top{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;justify-content:space-between;height:64px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.15rem;color:var(--text);text-decoration:none}
+.dot{width:22px;height:22px;border-radius:50%;background:var(--sage);box-shadow:inset 0 0 0 6px var(--sage-100)}
+.top-r{display:flex;gap:10px;align-items:center}
+.icon-btn{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--text);cursor:pointer;display:grid;place-items:center}
+.icon-btn:focus-visible,.btn:focus-visible,.mood:focus-visible,textarea:focus-visible,.seg button:focus-visible{outline:2px solid var(--sage);outline-offset:2px}
+.hero{padding:40px 0 8px;text-align:center}.hero h1{font-size:clamp(1.7rem,4vw,2.3rem);margin:0 0 10px}.hero p{color:var(--muted);margin:0 auto;max-width:520px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:28px;margin:24px 0}
+.card h2{margin:0 0 4px;font-size:1.35rem}.sub{color:var(--muted);margin:0 0 18px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:inherit;font-weight:600;font-size:.95rem;padding:11px 20px;border-radius:999px;border:1.5px solid transparent;cursor:pointer;text-decoration:none;transition:background .2s,transform .1s}
+.btn:active{transform:translateY(1px)}.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn-primary{background:var(--sage);color:var(--on-sage)}.btn-primary:hover:not(:disabled){background:var(--sage-600)}
+.btn-outline{border-color:var(--sage);color:var(--sage-600);background:transparent}.btn-outline:hover{background:var(--sage-50)}
+.btn-ghost{background:var(--surface-2);color:var(--text)}.btn-sm{padding:7px 13px;font-size:.85rem}
+.btn-danger-ghost{background:transparent;color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,transparent)}
+.seg{display:inline-flex;gap:4px;padding:4px;background:var(--surface-2);border-radius:999px;flex-wrap:wrap}
+.seg button{font:inherit;font-size:.88rem;border:0;background:transparent;color:var(--text);padding:7px 14px;border-radius:999px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--surface);color:var(--sage-600);font-weight:600;box-shadow:var(--shadow)}
+.breath{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:center}
+.stage{display:grid;justify-items:center;gap:10px}
+.ring{width:230px;height:230px;border-radius:50%;display:grid;place-items:center;border:2px dashed var(--sage-100);background:radial-gradient(circle,var(--sage-50),transparent 70%)}
+.circle{width:210px;height:210px;border-radius:50%;display:grid;place-items:center;color:#fff;font:700 2.2rem 'Plus Jakarta Sans';background:radial-gradient(circle at 35% 35%,#8FAE86,var(--sage));transform:scale(.55);transition:transform 4s ease-in-out;box-shadow:0 10px 40px color-mix(in srgb,var(--sage) 35%,transparent)}
+.circle.hold{animation:hold 1.6s ease-in-out infinite}@keyframes hold{50%{box-shadow:0 0 0 14px color-mix(in srgb,var(--sage) 15%,transparent)}}
+.phase{font:600 1.15rem 'Plus Jakarta Sans';margin:0;min-height:1.6em}
+.stats{display:flex;gap:22px;margin:16px 0;color:var(--muted);font-size:.9rem}.stats b{display:block;color:var(--text);font:700 1.5rem 'Plus Jakarta Sans'}
+.ctrls{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+@media (max-width:680px){.breath{grid-template-columns:1fr;text-align:center}.ctrls,.stats{justify-content:center}.seg{justify-content:center}}
+.moods{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:6px 0 18px}
+@media (max-width:560px){.moods{grid-template-columns:repeat(3,1fr)}}
+.mood{display:grid;justify-items:center;gap:2px;padding:12px 4px;border-radius:14px;border:1.5px solid var(--line);background:var(--surface);color:var(--text);cursor:pointer;font:inherit;transition:all .15s}
+.mood span{font-size:1.8rem;line-height:1.1}.mood small{font-size:.78rem;color:var(--muted)}
+.mood:hover{border-color:var(--sage)}.mood[aria-pressed=true]{border-color:var(--sage);background:var(--sage-100);transform:translateY(-2px)}
+label.q{display:block;font-weight:600;margin-bottom:8px}
+textarea{width:100%;min-height:130px;resize:vertical;font:inherit;padding:14px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface);color:var(--text)}
+textarea:focus{border-color:var(--sage);outline:none}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:.8rem;color:var(--sage-600);background:var(--sage-50);border:1px solid var(--sage-100);padding:5px 11px;border-radius:999px}
+.count{font-size:.8rem;color:var(--muted)}
+.entries-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:30px 0 10px}
+.entries-head h3{margin:0}
+.entries{list-style:none;padding:0;margin:0;display:grid;gap:12px}
+.entry{background:var(--surface-2);border-radius:14px;padding:16px}
+.entry-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.tag{font-size:.8rem;font-weight:600;padding:3px 10px;border-radius:999px;background:var(--surface);border:1px solid var(--line)}
+.when{font-size:.8rem;color:var(--muted)}
+.entry p{margin:0;white-space:pre-wrap;word-break:break-word}
+.entry-actions{display:flex;gap:6px;margin-top:10px}
+.empty{color:var(--muted);text-align:center;padding:20px;border:1.5px dashed var(--line);border-radius:14px}
+.cta{background:linear-gradient(135deg,var(--sage-50),var(--surface));display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+.cta>div{flex:1;min-width:240px}.cta h2{margin-bottom:6px}.cta p{margin:0;color:var(--muted)}
+footer{text-align:center;color:var(--muted);font-size:.85rem;padding:10px 0 40px}footer a{font-weight:600}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,40px);background:var(--text);color:var(--bg);padding:11px 20px;border-radius:999px;font-size:.9rem;opacity:0;pointer-events:none;transition:all .3s;max-width:90vw;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="index.html#home"><span class="dot"></span>SafeSpace</a>
+  <div class="top-r">
+    <a class="btn btn-outline btn-sm" href="index.html#book">Book a session</a>
+    <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch to Evening Calm">🌙</button>
+  </div>
+</div></header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1>A quiet minute, just for you</h1>
+    <p>Free, no login, nothing to sign up for. Breathe for a moment, then write down what is on your mind.</p>
+  </section>
+
+  <!-- Breathing timer -->
+  <section class="card" aria-labelledby="bTitle">
+    <div class="breath">
+      <div>
+        <h2 id="bTitle">Breathing reset</h2>
+        <p class="sub">Inhale 4s · Hold 4s · Exhale 4s. Follow the circle as it grows and shrinks.</p>
+        <div class="seg" role="group" aria-label="Duration" id="presets">
+          <button type="button" data-min="1" aria-pressed="true">1 min</button>
+          <button type="button" data-min="3" aria-pressed="false">3 min</button>
+          <button type="button" data-min="5" aria-pressed="false">5 min</button>
+        </div>
+        <div class="stats"><div><b id="tLeft">1:00</b>time left</div><div><b id="cycles">0</b>cycles</div></div>
+        <div class="ctrls">
+          <button class="btn btn-primary" id="startBtn" type="button">Start</button>
+          <button class="btn btn-ghost" id="resetBtn" type="button">Reset</button>
+        </div>
+      </div>
+      <div class="stage">
+        <div class="ring"><div class="circle" id="circle"><span id="secs"></span></div></div>
+        <p class="phase" id="phase" aria-live="polite">Press Start when you are ready</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Mood + journal -->
+  <section class="card" aria-labelledby="jTitle">
+    <h2 id="jTitle">Daily mood check-in</h2>
+    <p class="sub">How are you feeling right now?</p>
+    <div class="moods" id="moods" role="group" aria-label="Mood"></div>
+    <label class="q" for="jText">What's taking up the most space in your mind right now?</label>
+    <textarea id="jText" maxlength="3000" placeholder="There is no right or wrong way to write this. Just let it out."></textarea>
+    <div class="row">
+      <span class="badge">🔒 Saved only on your device. Never uploaded anywhere.</span>
+      <span class="count" id="jCount">0 / 3000</span>
+    </div>
+    <div class="row">
+      <button class="btn btn-ghost" id="cancelEdit" type="button" hidden>Cancel edit</button>
+      <button class="btn btn-primary" id="saveBtn" type="button" style="margin-left:auto">Save to My Device</button>
+    </div>
+
+    <div class="entries-head">
+      <h3>Your entries <span class="count" id="eCount"></span></h3>
+      <button class="btn btn-danger-ghost btn-sm" id="clearAll" type="button">Clear All</button>
+    </div>
+    <ul class="entries" id="entries"></ul>
+  </section>
+
+  <!-- CTA -->
+  <section class="card cta">
+    <div>
+      <h2>Need someone to actually listen?</h2>
+      <p>Book a confidential 1:1 session in English, Telugu, Tamil, Hindi, or Kannada (₹500–₹2,000).</p>
+    </div>
+    <a class="btn btn-primary" href="index.html#book">Book a 1:1 Session</a>
+  </section>
+</main>
+
+<footer>
+  Peer support, not a substitute for licensed medical care. In crisis? Tele-MANAS (free, 24×7): <a href="tel:14416">14416</a> · Emergency: <a href="tel:112">112</a><br>
+  <a href="index.html#home">← Back to SafeSpace</a>
+<p><a href="privacy.html">Privacy Policy</a> · <a href="terms.html">Terms</a></p>
+</footer>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+  const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2800); };
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* ---- theme (shared with the main site via the same key) ---- */
+  const setTheme = t => { document.documentElement.dataset.theme = t; localStorage.setItem('ss_theme', t); $('#themeBtn').textContent = t === 'dark' ? '☀️' : '🌙'; $('#themeBtn').setAttribute('aria-label', t === 'dark' ? 'Switch to light' : 'Switch to Evening Calm'); document.querySelector('meta[name=theme-color]').content = t === 'dark' ? '#1B2120' : '#F9F7F4'; };
+  setTheme(localStorage.getItem('ss_theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  $('#themeBtn').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+
+  /* ---- breathing timer ---- */
+  const PHASES = [['Breathe in', 1], ['Hold', 1], ['Breathe out', 0]], STEP = 4;
+  const B = { mins: 1, left: 60, running: false, phase: 0, sec: STEP, cycles: 0, iv: null };
+  const fmt = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const draw = () => { $('#tLeft').textContent = fmt(B.left); $('#cycles').textContent = B.cycles; };
+  function enterPhase() {
+    const [label, big] = PHASES[B.phase], c = $('#circle');
+    c.style.transform = big ? 'scale(1)' : 'scale(.55)'; c.classList.toggle('hold', label === 'Hold');
+    $('#phase').textContent = label; $('#secs').textContent = B.sec;
+  }
+  function tick() {
+    B.left--; B.sec--;
+    if (B.left <= 0) return finish();
+    if (B.sec <= 0) { B.phase = (B.phase + 1) % PHASES.length; if (B.phase === 0) B.cycles++; B.sec = STEP; enterPhase(); }
+    else $('#secs').textContent = B.sec;
+    draw();
+  }
+  function start() { B.running = true; $('#startBtn').textContent = 'Pause'; enterPhase(); B.iv = setInterval(tick, 1000); }
+  function pause() { B.running = false; clearInterval(B.iv); $('#startBtn').textContent = 'Resume'; $('#phase').textContent = 'Paused'; $('#circle').classList.remove('hold'); }
+  function reset() { clearInterval(B.iv); Object.assign(B, { left: B.mins * 60, running: false, phase: 0, sec: STEP, cycles: 0 }); const c = $('#circle'); c.style.transform = 'scale(.55)'; c.classList.remove('hold'); $('#secs').textContent = ''; $('#phase').textContent = 'Press Start when you are ready'; $('#startBtn').textContent = 'Start'; draw(); }
+  function finish() { B.cycles += B.phase === 2 ? 1 : 0; clearInterval(B.iv); B.running = false; B.left = 0; draw(); const c = $('#circle'); c.style.transform = 'scale(.55)'; c.classList.remove('hold'); $('#secs').textContent = '✓'; $('#phase').textContent = `Well done. ${B.cycles} calm breaths.`; $('#startBtn').textContent = 'Start again'; B.left = B.mins * 60; B.phase = 0; B.sec = STEP; B.cycles = 0; }
+  $('#startBtn').onclick = () => B.running ? pause() : start();
+  $('#resetBtn').onclick = reset;
+  $('#presets').onclick = e => { const b = e.target.closest('[data-min]'); if (!b) return; B.mins = +b.dataset.min; $$('#presets button').forEach(x => x.setAttribute('aria-pressed', x === b)); reset(); };
+  draw();
+
+  /* ---- mood journal (localStorage only) ---- */
+  const KEY = 'ss_reset_journal';
+  const MOODS = [['Heavy', '🌧️'], ['Anxious', '😟'], ['Stressed', '😣'], ['Okay', '😐'], ['Calm', '😌'], ['Lighter', '🌤️']];
+  const emoji = m => (MOODS.find(x => x[0] === m) || ['', '📝'])[1];
+  let mood = '', editId = null;
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
+  const save = list => localStorage.setItem(KEY, JSON.stringify(list));
+  function drawMoods() { $('#moods').innerHTML = MOODS.map(([m, e]) => `<button type="button" class="mood" data-mood="${m}" aria-pressed="${mood === m}"><span aria-hidden="true">${e}</span><small>${m}</small></button>`).join(''); }
+  function drawEntries() {
+    const list = load().sort((a, b) => b.at - a.at);
+    $('#eCount').textContent = list.length ? `(${list.length})` : ''; $('#clearAll').hidden = !list.length;
+    $('#entries').innerHTML = list.length ? list.map(x => `<li class="entry"><div class="entry-top"><span class="tag">${emoji(x.mood)} ${esc(x.mood || 'No mood')}</span><span class="when">${new Date(x.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}${x.edited ? ' · edited' : ''}</span></div><p>${esc(x.text)}</p><div class="entry-actions"><button class="btn btn-ghost btn-sm" data-edit="${x.id}" type="button">Edit</button><button class="btn btn-danger-ghost btn-sm" data-del="${x.id}" type="button">Delete</button></div></li>`).join('') : '<li class="empty">No entries yet. Your first one will appear here, visible only to you.</li>';
+  }
+  $('#moods').onclick = e => { const b = e.target.closest('[data-mood]'); if (!b) return; mood = mood === b.dataset.mood ? '' : b.dataset.mood; drawMoods(); };
+  $('#jText').oninput = e => $('#jCount').textContent = `${e.target.value.length} / 3000`;
+  const resetForm = () => { mood = ''; editId = null; $('#jText').value = ''; $('#jCount').textContent = '0 / 3000'; $('#saveBtn').textContent = 'Save to My Device'; $('#cancelEdit').hidden = true; drawMoods(); };
+  $('#saveBtn').onclick = () => {
+    const text = $('#jText').value.trim();
+    if (!text && !mood) return toast('Pick a mood or write a few words first.');
+    const list = load();
+    if (editId) { const x = list.find(y => y.id === editId); if (x) Object.assign(x, { text, mood, edited: Date.now() }); toast('Entry updated on this device.'); }
+    else { list.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), mood, text }); toast('Saved on this device only.'); }
+    save(list); resetForm(); drawEntries();
+  };
+  $('#cancelEdit').onclick = resetForm;
+  $('#entries').onclick = e => {
+    const ed = e.target.closest('[data-edit]'), del = e.target.closest('[data-del]');
+    if (ed) { const x = load().find(y => y.id === ed.dataset.edit); if (!x) return; editId = x.id; mood = x.mood; $('#jText').value = x.text; $('#jCount').textContent = `${x.text.length} / 3000`; $('#saveBtn').textContent = 'Update Entry'; $('#cancelEdit').hidden = false; drawMoods(); $('#jText').focus(); $('#jText').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    if (del && confirm('Delete this entry? This cannot be undone.')) { save(load().filter(y => y.id !== del.dataset.del)); if (editId === del.dataset.del) resetForm(); drawEntries(); toast('Entry deleted.'); }
+  };
+  $('#clearAll').onclick = () => { if (confirm('Delete ALL journal entries on this device? This cannot be undone.')) { localStorage.removeItem(KEY); resetForm(); drawEntries(); toast('All entries cleared.'); } };
+  drawMoods(); drawEntries();
+})();
+</script>
+<script type="module" src="motion.js"></script>
+</body>
+</html>
