@@ -78,3 +78,25 @@ assert.throws(()=>unpaidReleaseOps('fixture',b,{...b,status:'pending'},{},l,proo
 assert.throws(()=>unpaidReleaseOps('fixture',b,b,null,l,{bookingId:'other'}),/ownership/);
 assert.throws(()=>unpaidReleaseOps('fixture',b,b,null,null,proof),/ownership/);
 console.log('PASS unpaid release guard refuses payment, changed state or unverified slot ownership');
+assert.equal(adminUI.paymentStatusText('pending',true,'cash'),'Cash due — verify receipt');
+assert.equal(adminUI.paymentStatusText('pending',false),'Needs reconciliation');
+assert.equal(adminUI.paymentMethodLabel(null),'Not submitted');
+assert.equal(adminUI.needsReview('new',true),false);
+assert.equal(adminUI.isReportablePaid({status:'pending',method:'cash'}),false);
+console.log('PASS cash due, missing records, and no unverified revenue');
+
+// Test the actual SDK initialization sequence against isolated SDK stubs.
+const calls=[];
+const modules={
+ 'firebase-app.js':{initializeApp:()=>{calls.push('app');return {};}},
+ 'firebase-firestore.js':{getFirestore:()=>{calls.push('firestore');return {};}},
+ 'firebase-auth.js':{getAuth:()=>{calls.push('auth');return {};},setPersistence:async()=>calls.push('session')},
+ 'firebase-app-check.js':{ReCaptchaEnterpriseProvider:class {constructor(key){calls.push('enterprise:'+key);}},ReCaptchaV3Provider:class {constructor(key){calls.push('v3:'+key);}},initializeAppCheck:(app,opts)=>{assert.equal(opts.isTokenAutoRefreshEnabled,true);calls.push('appcheck');}}
+};
+const sdkStore=runInNewContext(storeCode.replace(/\bexport\s+/g,'').replace(/\bimport\(/g,'mockImport(')+'\ncreateStore',{mockImport:async url=>modules[url.split('/').pop()],console:{error:()=>{}}});
+for(const provider of ['enterprise','v3']){
+ calls.length=0;const store=await sdkStore({firebase:{apiKey:'synthetic'},appCheckSiteKey:'synthetic-key',appCheckProvider:provider});assert.equal(store.available,true);assert.deepEqual(calls,['app',provider+':synthetic-key','appcheck','firestore','auth','session']);
+}
+calls.length=0;assert.equal((await sdkStore({firebase:{apiKey:'synthetic'}})).available,true);assert.deepEqual(calls,['app','firestore','auth','session']);
+calls.length=0;assert.equal((await sdkStore({firebase:{apiKey:'synthetic'},appCheckSiteKey:'synthetic-key',appCheckProvider:'wrong',demoMode:true})).available,false);assert.deepEqual(calls,['app']);
+console.log('PASS App Check optional, provider initialization before Firestore/Auth, invalid config fails closed');

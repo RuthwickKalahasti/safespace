@@ -185,7 +185,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}th.num{text-align:righ
 import { CONFIG } from './config.js';
 import { encryptBackup } from './backup-crypto.js';
 import { createStore, paymentRefKey } from './data.js';
-import { referenceHTML, bindReferenceCopy, paymentState, paymentLabel, sessionLabel, needsReview, canComplete, isReportablePaid } from './admin-ui.js';
+import { referenceHTML, bindReferenceCopy, paymentState, paymentLabel, paymentStatusText, paymentMethodLabel, sessionLabel, needsReview, canComplete, isReportablePaid } from './admin-ui.js';
 import { countUp } from './motion.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -227,7 +227,7 @@ function liveRows() {
   const pays = {}; S.live.payments.forEach(p => { if (!pays[p.bookingId] || p.createdAt > pays[p.bookingId].createdAt) pays[p.bookingId] = p; });
   return S.live.bookings.map(b => { const s = st[b.id] || {}, p = pays[b.id];
     return { id: b.id, name: b.name, contact: b.contact, contactType: b.contactType, date: s.date || b.date, time: s.time || b.time, minutes: b.minutes, language: b.language, mode: b.mode, meeting: b.meeting,
-      amount: p?.amountPaid ?? s.amountPaid ?? b.amount, listAmount: b.amount, method: p?.method || s.method || '', utr: p?.utr || s.utr || '', promo: p?.promo || '', status: s.status || b.status || 'new', testBooking:b.testBooking===true, createdAt: b.createdAt, raw: b };
+      amount: p?.amountPaid ?? s.amountPaid ?? b.amount, listAmount: b.amount, hasPayment:!!p, method: p?.method || (['confirmed','completed'].includes(s.status || b.status) ? s.method || '' : ''), utr: p?.utr || (['confirmed','completed'].includes(s.status || b.status) ? s.utr || '' : ''), promo: p?.promo || '', status: s.status || b.status || 'new', testBooking:b.testBooking===true, createdAt: b.createdAt, raw: b };
   });
 }
 function mockRows() {
@@ -245,6 +245,7 @@ function mockRows() {
 }
 
 /* ---------- render ---------- */
+const hasPayment = r => r.hasPayment ?? !!r.method;
 const paidForReport = r => isReportablePaid(r);
 function refresh() {
   S.rows = S.mock ? mockRows() : liveRows();
@@ -259,7 +260,7 @@ function fillFilters() {
 }
 function drawKpis() {
   const R = S.rows, sum = (a, f) => a.reduce((s, x) => s + (Number(f(x)) || 0), 0);
-  const paid = R.filter(r => paidForReport(r)), pend = R.filter(r => r.testBooking!==true && needsReview(r.status,!!r.method));
+  const paid = R.filter(r => paidForReport(r)), pend = R.filter(r => r.testBooking!==true && needsReview(r.status,hasPayment(r)));
   const mins = sum(R.filter(r=>r.status!=='cancelled'), r => r.minutes);
   countUp($('#kTotal'), R.length); $('#kTotalSub').textContent = `${paid.length} paid · ${R.filter(r => r.testBooking===true).length} test`;
   countUp($('#kRev'), sum(paid, r => r.amount), inr);
@@ -284,10 +285,10 @@ async function drawCharts() {
         y1: { beginAtZero: true, position: 'right', grid: { display: false }, ticks: { precision: 0 }, title: { display: true, text: 'Sessions' } } } } });
   const sessionKeys=['Reserved','Confirmed','Completed','Rescheduled','Cancelled','Unknown'];
   S.charts.session=new Chart($('#sessionChart'),{type:'doughnut',data:{labels:sessionKeys,datasets:[{data:sessionKeys.map(k=>R.filter(r=>sessionLabel(r.status)===k).length),backgroundColor:[css('--warn'),css('--sage'),css('--info'),'#8A6FB0',css('--danger'),css('--line')],borderColor:css('--surface'),borderWidth:3}]},options:{responsive:true,maintainAspectRatio:false,cutout:'62%',plugins:{legend:{position:'bottom',labels:{color:text,usePointStyle:true,padding:14}}}}});
-  const keys = ['review','recorded-paid','not-submitted'];
+  const keys = ['review','recorded-paid','not-submitted','reconcile'];
   const colors = [css('--warn'), css('--sage'), css('--info'), '#8A6FB0', css('--line')];
   S.charts.status = new Chart($('#statusChart'), { type: 'doughnut',
-    data: { labels: keys.map(paymentLabel), datasets: [{ data: keys.map(k => R.filter(r => paymentState(r.status,!!r.method) === k).length), backgroundColor: colors, borderColor: css('--surface'), borderWidth: 3 }] },
+    data: { labels: keys.map(paymentLabel), datasets: [{ data: keys.map(k => R.filter(r => paymentState(r.status,hasPayment(r)) === k).length), backgroundColor: colors, borderColor: css('--surface'), borderWidth: 3 }] },
     options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { position: 'bottom', labels: { color: text, usePointStyle: true, padding: 14 } } } } });
 }
 function filtered() {
@@ -315,12 +316,12 @@ function drawTable() {
     <td class="num">${r.minutes} min</td>
     <td>${esc(r.language)}</td>
     <td class="num"><b>${inr(r.amount)}</b>${r.promo ? `<br><small class="nm"><small>${esc(r.promo)}</small></small>` : ''}</td>
-    <td>${METHOD[r.method] || '<span class="nm"><small>—</small></span>'}</td>
-    <td class="mono ref-cell">${referenceHTML(r.utr,'transaction reference')}${duplicateRef(r)?'<br><strong>Duplicate reference</strong>':''}</td>
-    <td><span class="badge b-${esc(r.status)}">${sessionLabel(r.status)}</span></td><td><span class="payment-state">${paymentLabel(paymentState(r.status,!!r.method))}</span></td>
+    <td>${esc(r.method ? paymentMethodLabel(r) : !hasPayment(r) && ['confirmed','completed','pending'].includes(r.status)?'Payment record missing':paymentMethodLabel(hasPayment(r)?r:null))}</td>
+    <td class="mono ref-cell">${r.method==='cash'?'No bank reference':referenceHTML(r.utr,'transaction reference')}${duplicateRef(r)?'<br><strong>Duplicate reference</strong>':''}</td>
+    <td><span class="badge b-${esc(r.status)}">${sessionLabel(r.status)}</span></td><td><span class="payment-state">${paymentStatusText(r.status,hasPayment(r),r.method)}</span></td>
     <td><div class="acts">
-      ${needsReview(r.status,!!r.method)?'<button class="btn btn-primary btn-xs" data-act="confirmed" data-id="'+esc(r.id)+'" '+(duplicateRef(r)?'disabled':'')+'>Verify &amp; confirm</button>':''}
-      ${canComplete(r.status,!!r.method)?'<button class="btn btn-ghost btn-xs" data-act="completed" data-id="'+esc(r.id)+'">Mark completed</button>':''}
+      ${needsReview(r.status,hasPayment(r))?'<button class="btn btn-primary btn-xs" data-act="confirmed" data-id="'+esc(r.id)+'" '+(duplicateRef(r)?'disabled':'')+'>Verify &amp; confirm</button>':''}
+      ${canComplete(r.status,hasPayment(r))?'<button class="btn btn-ghost btn-xs" data-act="completed" data-id="'+esc(r.id)+'">Mark completed</button>':''}
       <a class="btn ${r.contactType === 'whatsapp' ? 'btn-wa' : 'btn-ghost'} btn-xs" href="${esc(waLink(r))}" target="_blank" rel="noopener">${r.contactType === 'whatsapp' ? 'Open WhatsApp' : 'Email'}</a>
     </div></td></tr>`).join('') : `<tr><td colspan="11" class="empty">${S.rows.length ? 'No bookings match these filters.' : 'No bookings yet. Turn on "Preview with sample data" to see how this looks.'}</td></tr>`;
   $('#shown').textContent = `Showing ${rows.length} of ${S.rows.length}`;
@@ -343,8 +344,8 @@ bindReferenceCopy($('#rows'),toast);
 $('#rows').addEventListener('click', async e => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
   const r = S.rows.find(x => x.id === b.dataset.id); if (!r) return; const act = b.dataset.act;
-  if(act==='confirmed' && (!needsReview(r.status,!!r.method)||duplicateRef(r)))return toast('Payment must be submitted and unique before confirmation.');
-  if(act==='completed' && (!canComplete(r.status,!!r.method)))return toast('Verify payment before completion.');
+  if(act==='confirmed' && (!needsReview(r.status,hasPayment(r))||duplicateRef(r)))return toast('Payment must be submitted and unique before confirmation.');
+  if(act==='completed' && (!canComplete(r.status,hasPayment(r))))return toast('Verify payment before completion.');
   const q = act === 'confirmed' ? `Confirm payment of ${inr(r.amount)} for ${r.name} (${r.id})?${r.utr && r.utr !== 'CASH' ? `\nUTR: ${r.utr}\n\nCheck this UTR in your PhonePe/bank app first.` : ''}` : `Mark ${r.name}'s session (${r.id}) as completed?`;
   if (!confirm(q)) return;
   if (S.mock) { r.status = act; refresh(); return toast(`Sample data: marked ${STATUS[act]} (not saved).`); }
@@ -427,7 +428,7 @@ $('#backupBtn').onclick = async () => {
 $('#csvBtn').onclick = () => {
   const rows = filtered(); if (!rows.length) return toast('Nothing to export with these filters.');
   const cols = [['Booking ID', r => r.id], ['Name / Alias', r => r.name], ['Contact', r => r.contact], ['Date', r => r.date], ['Slot (IST)', r => r.time], ['Duration (min)', r => r.minutes], ['Language', r => r.language], ['Mode', r => r.mode],
-    ['Meeting', r => r.meeting === 'inperson' ? 'In person' : 'Virtual'], ['Amount (INR)', r => r.amount], ['Promo', r => r.promo || ''], ['Payment Method', r => METHOD[r.method] || ''], ['UTR / Transaction ID', r => r.utr || ''], ['Session status', r => sessionLabel(r.status)], ['Payment status', r => paymentLabel(paymentState(r.status,!!r.method))], ['Test booking', r=>r.testBooking===true?'Yes':'No'],
+    ['Meeting', r => r.meeting === 'inperson' ? 'In person' : 'Virtual'], ['Amount (INR)', r => r.amount], ['Promo', r => r.promo || ''], ['Payment Method', r => METHOD[r.method] || ''], ['UTR / Transaction ID', r => r.utr || ''], ['Session status', r => sessionLabel(r.status)], ['Payment status', r => paymentStatusText(r.status,hasPayment(r),r.method)], ['Test booking', r=>r.testBooking===true?'Yes':'No'],
     ['Booked On', r => r.createdAt ? new Date(r.createdAt).toLocaleString('en-IN') : '']];
   const csv = '\uFEFF' + [cols.map(c => c[0]), ...rows.map(r => cols.map(c => c[1](r)))].map(l => l.map(csvCell).join(',')).join('\r\n');
   download(csv, `safespace-payouts-${new Date().toLocaleDateString('en-CA')}${S.mock ? '-sample' : ''}.csv`, 'text/csv;charset=utf-8');
