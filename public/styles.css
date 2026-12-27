@@ -375,7 +375,7 @@ body[data-screen="book"] .toast{bottom:120px}
 .quick-exit{position:fixed;top:84px;right:14px;z-index:80;font:inherit;font-size:.8rem;font-weight:700;padding:8px 12px;border-radius:999px;border:0;background:var(--danger);color:#fff;cursor:pointer;box-shadow:var(--shadow);opacity:.9}
 .quick-exit:hover{opacity:1}
 .wa-float{position:fixed;right:18px;bottom:22px;z-index:80;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--wa);color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.18);transition:transform .15s} .wa-float:hover{transform:scale(1.07)}
-body[data-screen="book"] .wa-float,body[data-screen="admin"] .wa-float,body[data-screen="admin"] .quick-exit{display:none}
+body[data-screen="book"] .wa-float,body[data-screen="admin"] .wa-float{display:none}
 @media (max-width:560px){.quick-exit{top:auto;bottom:22px;left:14px;right:auto}}
 
 /* ---------- consent, honeypot, crisis dialog ---------- */

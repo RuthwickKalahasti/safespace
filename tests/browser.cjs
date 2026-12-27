@@ -7,6 +7,7 @@ const assert=require('node:assert/strict');
  await context.route('**/*',async route=>{
   const url=route.request().url();
   if(url.startsWith('http://127.0.0.1:8765/'))return route.continue();
+  if(url.startsWith('https://www.google.com/search?q=weather+today'))return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Neutral exit destination (test only)</title>'});
   if(url.includes('chart.js')){const fs=require('node:fs'); const chart=process.env.CHART_JS || require('node:path').join(__dirname,'node_modules/chart.js/dist/chart.umd.min.js'); if(fs.existsSync(chart))return route.fulfill({contentType:'application/javascript',path:chart});}
   return route.abort();
  });
