@@ -8,7 +8,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js" defer></script>
 <style>
 :root{--bg:#F9F7F4;--surface:#fff;--surface-2:#F1EEE8;--text:#2C3333;--muted:#6B7270;--line:#E6E1D8;--sage:#5F7A61;--sage-600:#4E6750;--sage-100:#E6EDE4;--sage-50:#F1F5EF;--on-sage:#fff;--danger:#B5534A;--warn:#B5843A;--info:#4F7396;--radius:16px;--shadow:0 1px 2px rgba(44,51,51,.04),0 8px 24px rgba(44,51,51,.06);color-scheme:light}
 [data-theme=dark]{--bg:#1B2120;--surface:#232A29;--surface-2:#2A3231;--text:#E7E4DE;--muted:#A3AAA6;--line:#37403E;--sage:#8FAE90;--sage-600:#A3C1A4;--sage-100:#2E3B33;--sage-50:#26302B;--on-sage:#15201A;--danger:#E08B80;--warn:#D9AE6A;--info:#8FB2D3;--shadow:0 1px 2px rgba(0,0,0,.2),0 8px 24px rgba(0,0,0,.25);color-scheme:dark}
@@ -98,6 +98,8 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}th.num{text-align:righ
 .ref-copy{font:inherit;font-size:.75rem;padding:4px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface-2);color:var(--text);justify-self:start;cursor:pointer}
 .acts{flex-wrap:wrap}.nm{overflow-wrap:anywhere;max-width:180px}.payment-state{font-size:.78rem;color:var(--muted)}
 @media(max-width:600px){.top .wrap{height:auto;min-height:62px;padding-block:8px;flex-wrap:wrap}.top-r{gap:5px}.top-r .btn{white-space:normal}.wrap{padding-inline:12px}.table-card,.chart-card,.income,.kpi{padding:12px}.tools input[type=search]{min-width:0;flex-basis:100%}.kpis{gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}.kpi b{font-size:1.35rem;overflow-wrap:anywhere}}
+.top .exit-btn{white-space:nowrap;flex:none;margin-left:auto}
+@media(max-width:600px){.top .wrap{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}.top .brand{grid-row:1;grid-column:1}.top .exit-btn{grid-row:1;grid-column:2}.top .top-r{grid-row:2;grid-column:1/-1;justify-content:flex-end}}
 </style>
 </head>
 <body>
@@ -106,9 +108,9 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}th.num{text-align:righ
   <div class="top-r">
     <a class="btn btn-ghost btn-xs" href="index.html#admin">Admin dashboard</a>
     <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch to Evening Calm">🌙</button>
-    <button class="btn btn-xs exit-btn" id="payoutQuickExit" type="button">Quick exit</button>
     <button class="btn btn-outline btn-xs" id="logoutBtn" type="button" hidden>Log out</button>
   </div>
+  <button class="btn btn-xs exit-btn" id="payoutQuickExit" type="button">✕ Quick exit</button>
 </div></header>
 
 <!-- Login -->
@@ -144,7 +146,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}th.num{text-align:righ
 
   <section class="charts">
     <div class="card chart-card"><h2>Revenue & sessions by language</h2><div class="chart-box"><canvas id="langChart" aria-label="Revenue and sessions by language"></canvas></div></div>
-    <div class="card chart-card"><h2>Payment status</h2><div class="chart-box"><canvas id="statusChart" aria-label="Payment status breakdown"></canvas></div></div>
+    <div class="card chart-card"><h2>Payment status</h2><div class="chart-box"><canvas id="statusChart" aria-label="Payment status breakdown"></canvas></div></div><div class="card chart-card"><h2>Session status</h2><div class="chart-box"><canvas id="sessionChart" aria-label="Session status breakdown"></canvas></div></div>
   </section>
 
   <section class="card income" aria-labelledby="incH">
@@ -191,7 +193,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const inr = n => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3000); };
 const LANGS = ['English', 'Telugu', 'Tamil', 'Hindi', 'Kannada'];
-const STATUS = { new: 'Awaiting Payment', pending: 'Pending Verification', confirmed: 'Confirmed', completed: 'Completed', rescheduled: 'Rescheduled' };
+const STATUS = { new: 'Awaiting Payment', cancelled:'Cancelled', pending: 'Pending Verification', confirmed: 'Confirmed', completed: 'Completed', rescheduled: 'Rescheduled' };
 const METHOD = { upi: 'UPI', bank: 'Bank', cash: 'Cash' };
 const fmtDate = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
 const slotKey = r => `${r.date || ''} ${String(new Date('1970-01-01 ' + (r.time || '12:00 AM')).getTime()).padStart(12, '0')}`;
@@ -258,7 +260,7 @@ function fillFilters() {
 function drawKpis() {
   const R = S.rows, sum = (a, f) => a.reduce((s, x) => s + (Number(f(x)) || 0), 0);
   const paid = R.filter(r => paidForReport(r)), pend = R.filter(r => r.testBooking!==true && needsReview(r.status,!!r.method));
-  const mins = sum(R, r => r.minutes);
+  const mins = sum(R.filter(r=>r.status!=='cancelled'), r => r.minutes);
   countUp($('#kTotal'), R.length); $('#kTotalSub').textContent = `${paid.length} paid · ${R.filter(r => r.testBooking===true).length} test`;
   countUp($('#kRev'), sum(paid, r => r.amount), inr);
   countUp($('#kPend'), sum(pend, r => r.amount), inr); $('#kPendSub').textContent = `${pend.length} booking${pend.length === 1 ? '' : 's'} to verify`;
@@ -271,7 +273,7 @@ async function drawCharts() {
   Chart.defaults.font.family = 'Inter, system-ui, sans-serif'; Chart.defaults.color = muted;
   const rev = LANGS.map(l => R.filter(r => r.language === l && paidForReport(r)).reduce((s, r) => s + (+r.amount || 0), 0));
   const cnt = LANGS.map(l => R.filter(r => r.language === l).length);
-  S.charts.lang?.destroy(); S.charts.status?.destroy();
+  S.charts.lang?.destroy(); S.charts.status?.destroy(); S.charts.session?.destroy();
   S.charts.lang = new Chart($('#langChart'), {
     data: { labels: LANGS, datasets: [
       { type: 'bar', label: 'Recorded revenue (₹)', data: rev, backgroundColor: css('--sage'), borderRadius: 8, yAxisID: 'y', order: 2 },
@@ -280,10 +282,12 @@ async function drawCharts() {
       plugins: { legend: { labels: { color: text, usePointStyle: true } }, tooltip: { callbacks: { label: c => c.dataset.yAxisID === 'y' ? ` Revenue: ${inr(c.raw)}` : ` Sessions: ${c.raw}` } } },
       scales: { x: { grid: { display: false }, ticks: { color: text } }, y: { beginAtZero: true, grid: { color: line }, ticks: { callback: v => '₹' + v.toLocaleString('en-IN') }, title: { display: true, text: 'Revenue' } },
         y1: { beginAtZero: true, position: 'right', grid: { display: false }, ticks: { precision: 0 }, title: { display: true, text: 'Sessions' } } } } });
-  const keys = ['pending', 'confirmed', 'completed', 'rescheduled', 'new'];
+  const sessionKeys=['Reserved','Confirmed','Completed','Rescheduled','Cancelled','Unknown'];
+  S.charts.session=new Chart($('#sessionChart'),{type:'doughnut',data:{labels:sessionKeys,datasets:[{data:sessionKeys.map(k=>R.filter(r=>sessionLabel(r.status)===k).length),backgroundColor:[css('--warn'),css('--sage'),css('--info'),'#8A6FB0',css('--danger'),css('--line')],borderColor:css('--surface'),borderWidth:3}]},options:{responsive:true,maintainAspectRatio:false,cutout:'62%',plugins:{legend:{position:'bottom',labels:{color:text,usePointStyle:true,padding:14}}}}});
+  const keys = ['review','recorded-paid','not-submitted'];
   const colors = [css('--warn'), css('--sage'), css('--info'), '#8A6FB0', css('--line')];
   S.charts.status = new Chart($('#statusChart'), { type: 'doughnut',
-    data: { labels: keys.map(k => STATUS[k]), datasets: [{ data: keys.map(k => R.filter(r => r.status === k).length), backgroundColor: colors, borderColor: css('--surface'), borderWidth: 3 }] },
+    data: { labels: keys.map(paymentLabel), datasets: [{ data: keys.map(k => R.filter(r => paymentState(r.status,!!r.method) === k).length), backgroundColor: colors, borderColor: css('--surface'), borderWidth: 3 }] },
     options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { position: 'bottom', labels: { color: text, usePointStyle: true, padding: 14 } } } } });
 }
 function filtered() {

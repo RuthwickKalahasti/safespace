@@ -46,3 +46,6 @@ Server-side abuse prevention and App Check; verified customer identity; payment 
 
 ## v1.3 candidate — Spark-compatible hardening
 This branch introduces an optional reCAPTCHA Enterprise App Check client, stronger booking and consent validation using Firestore's clock, atomic state checks, overlap protection and reschedule guards. See [the Spark rollout instructions](V1.3_SPARK_ROLLOUT.md). It does not add Cloud Functions or paid services, and does not implement server-side rate limiting or automated payment verification. The public demo config and rules UID remain placeholders, not deployment credentials.
+
+## v1.3.1 candidate — corrective release
+Successful-reservation-only browser cap, duplicate click guard, resume existing unpaid reservation, fresh checkout status checks, admin selection reset, owner-only guarded release of unpaid slots, consistent sticky Quick Exit and separate payment/session charts. See [v1.3.1 rollout](V1.3.1_ROLLOUT.md). This patch keeps v1.3 Spark rules unchanged and preserves the private production configuration.

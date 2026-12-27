@@ -24,7 +24,7 @@ export function paymentState(status, hasPayment) {
 }
 export const paymentLabel = state => ({'recorded-paid':'Recorded paid','review':'Needs verification','not-submitted':'Not submitted'}[state] || 'Unknown');
 export function sessionLabel(status) {
-  return ({new:'Reserved',pending:'Reserved',confirmed:'Confirmed',completed:'Completed',rescheduled:'Rescheduled'}[status] || 'Unknown');
+  return ({new:'Reserved',pending:'Reserved',confirmed:'Confirmed',completed:'Completed',rescheduled:'Rescheduled',cancelled:'Cancelled'}[status] || 'Unknown');
 }
 export const needsReview = (status,hasPayment) => paymentState(status,hasPayment)==='review';
 export const canComplete = (status,hasPayment) => status==='confirmed' && !!hasPayment;

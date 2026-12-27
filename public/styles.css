@@ -471,3 +471,19 @@ body[data-screen="book"] .quick-exit{top:84px;bottom:auto;left:14px;right:auto}
 #payDoneId{overflow-wrap:anywhere}
 @media(min-width:680px){.upi.has-qr{grid-template-columns:160px minmax(0,1fr)}.upi.has-qr .qr{width:160px}}
 @media(max-width:400px){.copy-row{padding:10px;gap:6px 8px}.copy-row>b{font-size:.9rem}.sum-card{padding:14px;grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* v1.3.1: Quick Exit occupies its own sticky header space, never overlays checkout. */
+.nav .quick-exit {position:static;inset:auto;flex:none;white-space:nowrap;opacity:1;min-height:38px;margin-left:0}
+#adminQuickExit{display:none}
+body[data-screen="admin"]:has(#adminApp:not([hidden])) #adminQuickExit{display:block}
+body[data-screen="admin"]:has(#adminApp:not([hidden])) #quickExit{display:none}
+html{scroll-padding-top:86px}
+.booking-contacts{align-items:start}
+.booking-contacts input{min-height:48px}
+@media(max-width:560px){
+ .nav-inner{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 8px}
+ .nav-inner .brand{grid-column:1;grid-row:1}
+ .nav-inner .quick-exit{grid-column:2;grid-row:1;justify-self:end;font-size:.78rem}
+ .nav-tools{grid-column:1/-1;grid-row:2;justify-self:end;max-width:100%;margin-left:0}
+ html{scroll-padding-top:130px}
+}

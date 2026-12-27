@@ -1,6 +1,6 @@
 // SafeSpace service worker: network-first for the site's own files (so updates show immediately),
 // with a cached copy as an offline fallback. Firebase/EmailJS/other origins are never cached.
-const CACHE = 'safespace-v7-spark';
+const CACHE = 'safespace-v8-spark';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'extras.js', 'data.js', 'i18n.js', 'config.js', 'reset-journal.html', 'motion.js', 'safety.js', 'privacy.html', 'terms.html', 'icon.svg', 'manifest.json','backup-crypto.js','admin-ui.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {})); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('safespace-') && k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });

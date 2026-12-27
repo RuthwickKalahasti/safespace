@@ -85,6 +85,13 @@ await denied('contact without reply consent',sendVent({...vent,contact:'test@exa
 await success('anonymous vent and thread',sendVent(vent));
 await denied('vent private read',getDoc(doc(v,'vents',ventId)));
 await success('anonymous conversation code',getDoc(doc(v,'threads',ventId)));
+const releaseId='SB-'+'M'.repeat(26), releaseDate=day(9), releaseKey=releaseDate+'_1000AM';
+await success('new booking for unpaid cancellation',book(make(releaseId,releaseDate,tm)));
+const cancel=(db)=>{const b=writeBatch(db);b.update(doc(db,'bookings',releaseId),{status:'cancelled',updatedAt:now()});b.update(doc(db,'bookingStatus',releaseId),{status:'cancelled',updatedAt:now()});b.delete(doc(db,'slotLocks',releaseKey));b.delete(doc(db,'reservationProof',releaseKey));return b.commit();};
+await denied('visitor cannot cancel or release a reservation',cancel(v));
+await success('admin releases unpaid reservation atomically',cancel(admin));
+await denied('payment after cancellation',payment({...pay,bookingId:releaseId}));
+await success('released slot can be booked again',book(make('SB-'+'N'.repeat(26),releaseDate,tm)));
 console.log('TOTAL '+n+' rules checks passed');
 }finally{await env.cleanup()}
 })().catch(e=>{console.error(e.message);process.exit(1)});
