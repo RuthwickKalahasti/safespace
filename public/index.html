@@ -42,6 +42,8 @@
         <svg viewBox="0 0 24 24" width="20" height="20"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
     </div>
+    <button class="quick-exit" id="quickExit" type="button" title="Leave this site quickly (or press Esc twice)">✕ Quick exit</button>
+    <button class="quick-exit" id="adminQuickExit" data-quick-exit type="button">✕ Quick exit</button>
   </div>
   <div class="demo-banner" id="demoBanner" hidden>Demo mode: data is saved in this browser only. Add your Firebase keys in <code>config.js</code> to go live.</div>
 </header>
@@ -152,7 +154,7 @@
 <!-- SCREEN 3: BOOK -->
 <section class="screen container" data-screen="book" hidden>
   <h1 data-i18n="hero.book">Book a 1:1 Session</h1>
-  <div class="book-grid">
+  <div class="book-grid"><div class="card pad" id="resumeCheckout" hidden><p class="small">Already reserved a session? Resume payment without creating another booking.</p><a href="#pay" class="btn btn-outline btn-sm">Resume payment</a> · <a href="#check">Check booking</a></div>
     <div class="card pad-lg">
       <h2 class="step-h"><span class="step-n">1</span><span data-i18n="book.s1">Choose duration</span></h2>
       <div class="dur-grid" id="durGrid"></div>
@@ -184,9 +186,9 @@
 
     <div class="card pad-lg">
       <h2 class="step-h"><span class="step-n">4</span><span data-i18n="book.s4">Your details</span></h2>
-      <div class="two">
+      <div class="two booking-contacts">
         <label class="field"><span>Name or alias</span><input id="bName" maxlength="100" autocomplete="name" placeholder="Any name you're comfortable with"></label>
-        <label class="field"><span>Email or WhatsApp number</span><input id="bContact" maxlength="200" autocomplete="email" placeholder="you@example.com or +91 98xxxxxxxx"><small class="muted">Use an email to get your confirmation by email.</small></label>
+        <label class="field"><span>Email or WhatsApp number</span><input id="bContact" maxlength="200" autocomplete="email" placeholder="you@example.com or +91 98xxxxxxxx"><small class="muted">Keep your booking ID. Email confirmation is available only when email delivery is configured.</small></label>
       </div>
       <div class="field"><span>Topic</span><div class="pills" id="bookTopic"></div></div>
       <label class="field"><span>Anything you'd like me to know beforehand? <em>(optional)</em></span><textarea id="bNote" rows="3" maxlength="2000"></textarea></label>
@@ -201,9 +203,10 @@
 <section class="screen container narrow" data-screen="pay" hidden>
   <div id="payEmpty" class="card pad-lg center" hidden>
     <h1 class="h2">No booking in progress</h1>
-    <p class="muted">Pick a slot first, then come back here to pay.</p>
+    <p class="muted">Pick a slot first, or <a href="#check">resume an existing unpaid booking using its booking ID and contact</a>.</p>
     <a href="#book" class="btn btn-primary" data-i18n="hero.book">Book a 1:1 Session</a>
   </div>
+  <div id="payLoading" class="card pad-lg center" hidden><p id="payLoadingText" aria-live="polite">Checking the latest booking status…</p><button id="retryCheckout" class="btn btn-outline btn-sm" type="button">Retry</button> <a href="#check">Check booking</a></div>
   <div id="payMain">
     <h1 data-i18n="pay.title">Payment</h1>
     <div class="card sum-card" id="paySummary"></div>
@@ -287,7 +290,6 @@
       <span class="live" id="liveBadge"><i></i>Connecting…</span>
       <div class="admin-actions">
         <a class="btn btn-outline btn-sm" href="admin-payouts.html">Payouts, income &amp; backups</a>
-        <button class="btn btn-danger btn-sm" id="adminQuickExit" data-quick-exit type="button">Quick exit</button>
         <button class="btn btn-ghost btn-sm" id="adminOut" type="button">Sign out</button>
       </div>
     </div>

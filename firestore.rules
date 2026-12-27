@@ -7,6 +7,27 @@ service cloud.firestore {
   function code(v,p) { return v is string && v.matches(p + '-[A-HJ-NP-Z2-9]{26}'); }
   function bearer(v) { return code(v,'SB') || code(v,'SS'); }
   function date(v) { return str(v,10) && v.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}'); }
+  // Calendar limits use the database clock and India time, not the browser clock.
+  function day(v) { return timestamp.date(int(v[0:4]), int(v[5:7]), int(v[8:10])); }
+  function bookingWindow(b) {
+    let midnight = day(b.date);
+    let localNow = request.time + duration.value(330, 'm');
+    let today = timestamp.date(localNow.year(), localNow.month(), localNow.day());
+    return midnight.year() == int(b.date[0:4]) && midnight.month() == int(b.date[5:7]) &&
+      midnight.day() == int(b.date[8:10]) &&
+      midnight + duration.value(minute(b.time), 'm') >= localNow + duration.value(59, 'm') &&
+      midnight <= today + duration.value(60, 'd');
+  }
+  function email(v) { return str(v,200) && v.matches('[^@\\s]+@[^@\\s]+[.][^@\\s]{2,}'); }
+  function phone(v) { return str(v,200) && v.matches('[+]?[0-9 ()-]{10,16}') && v.replace('[^0-9]','').size() >= 10; }
+  function validContact(b) {
+    return (b.contactType == 'email' && email(b.contact)) ||
+      (b.contactType == 'whatsapp' && phone(b.contact));
+  }
+  function validMeeting(b) {
+    return (b.meeting == 'virtual' && b.mode in ['Voice Call','Text Chat','Video Call'] && b.location == '') ||
+      (b.meeting == 'inperson' && b.mode == 'In Person' && b.location.size() > 0);
+  }
   function time(v) { return v in ['10:00 AM','11:30 AM','2:00 PM','4:00 PM','6:30 PM','8:00 PM','9:30 PM']; }
   function dur(v) { return v is int && v in [30,45,60,75,90,105,120]; }
   function lang(v) { return v in ['English','Telugu','Tamil','Hindi','Kannada']; }
@@ -24,31 +45,38 @@ service cloud.firestore {
     return t == '10:00 AM' ? 600 : t == '11:30 AM' ? 690 : t == '2:00 PM' ? 840 :
       t == '4:00 PM' ? 960 : t == '6:30 PM' ? 1110 : t == '8:00 PM' ? 1200 : 1290;
   }
-  function clearOf(b,t) {
+  // Only adjacent pairs 90 minutes apart can intersect (maximum duration 120).
+  function previousClear(b,t) {
     let path = /databases/$(database)/documents/slotLocks/$(lockId(b.date,t));
-    return b.time == t || !existsAfter(path) ||
-      minute(b.time) >= minute(t) + getAfter(path).data.get('minutes',120) ||
-      minute(t) >= minute(b.time) + b.minutes;
+    return !existsAfter(path) || getAfter(path).data.get('minutes',120) <= 90;
+  }
+  function nextClear(b,t) {
+    return b.minutes <= 90 ||
+      (!existsAfter(/databases/$(database)/documents/slotLocks/$(lockId(b.date,t))) &&
+       !exists(/databases/$(database)/documents/blocked/$(lockId(b.date,t))));
   }
   function noOverlap(b) {
-    return clearOf(b,'10:00 AM') && clearOf(b,'11:30 AM') && clearOf(b,'2:00 PM') &&
-      clearOf(b,'4:00 PM') && clearOf(b,'6:30 PM') && clearOf(b,'8:00 PM') && clearOf(b,'9:30 PM');
+    return b.time == '10:00 AM' ? nextClear(b,'11:30 AM') :
+      b.time == '11:30 AM' ? previousClear(b,'10:00 AM') :
+      b.time == '6:30 PM' ? nextClear(b,'8:00 PM') :
+      b.time == '8:00 PM' ? previousClear(b,'6:30 PM') && nextClear(b,'9:30 PM') :
+      b.time == '9:30 PM' ? previousClear(b,'8:00 PM') : true;
   }
   function same(b,s) { return b.date == s.date && b.time == s.time && b.minutes == s.minutes && b.amount == s.amount && b.language == s.language && b.meeting == s.meeting && b.mode == s.mode; }
 
   match /vents/{id} {
     allow create: if code(id,'SS') && consent() && d().keys().hasOnly(['nickname','language','mood','message','wantsReply','contact','status','createdAt','consent','riskFlag'])
       && d().status == 'new' && str(d().message,5000) && d().message.size() >= 3 && str(d().nickname,40)
-      && str(d().contact,200) && lang(d().language) && str(d().mood,40) && d().wantsReply is bool
+      && str(d().contact,200) && (d().contact == '' || (d().wantsReply == true && email(d().contact))) && lang(d().language) && str(d().mood,40) && d().wantsReply is bool
       && d().riskFlag is bool && current(d().createdAt);
     allow read, update, delete: if admin();
   }
   match /bookings/{id} {
     allow create: if code(id,'SB') && consent() && d().keys().hasOnly(['id','name','contact','contactType','meeting','mode','language','minutes','sessionName','amount','date','time','topic','note','location','status','createdAt','consent','riskFlag'])
       && d().id == id && d().status == 'new' && current(d().createdAt) && str(d().name,100) && d().name.size() > 0
-      && str(d().contact,200) && d().contact.size() > 0 && d().contactType in ['email','whatsapp']
+      && validContact(d())
       && str(d().note,2000) && str(d().location,200) && str(d().topic,60) && str(d().sessionName,60) && d().riskFlag is bool
-      && d().meeting in ['virtual','inperson'] && mode(d().mode) && lang(d().language) && price(d().amount,d().minutes) && date(d().date) && time(d().time)
+      && validMeeting(d()) && mode(d().mode) && lang(d().language) && price(d().amount,d().minutes) && date(d().date) && time(d().time) && bookingWindow(d())
       && same(d(),status(id)) && proof(lockId(d().date,d().time)).bookingId == id
       && lock(lockId(d().date,d().time)).minutes == d().minutes && noOverlap(d());
     allow read, update, delete: if admin();
@@ -59,11 +87,11 @@ service cloud.firestore {
     allow list: if admin();
     allow create: if code(id,'SB') && d().keys().hasOnly(['status','date','time','minutes','mode','meeting','language','amount','contactHash','createdAt'])
       && d().status == 'new' && current(d().createdAt) && d().contactHash is string && d().contactHash.matches('[0-9a-f]{64}')
-      && same(booking(id),d());
+      && !exists(/databases/$(database)/documents/bookings/$(id)) && same(booking(id),d());
     allow update: if admin() || (code(id,'SB') && current(d().updatedAt) &&
       ((changes(['status','updatedAt']) && resource.data.status == 'new' && d().status == 'pending'
-       && existsAfter(/databases/$(database)/documents/payments/$(id + '_PAY')))
-       || (changes(['rescheduleRequest','updatedAt']) && d().rescheduleRequest == true && resource.data.status in ['new','pending','confirmed','rescheduled'])));
+       && !exists(/databases/$(database)/documents/payments/$(id + '_PAY')) && existsAfter(/databases/$(database)/documents/payments/$(id + '_PAY')))
+       || (changes(['rescheduleRequest','updatedAt']) && d().rescheduleRequest == true && resource.data.get('rescheduleRequest',false) == false && resource.data.status in ['new','pending','confirmed','rescheduled'])));
     allow delete: if admin();
   }
   match /payments/{id} {
@@ -82,6 +110,7 @@ service cloud.firestore {
   // Private proof ties a public availability lock to the same atomic booking.
   match /reservationProof/{id} {
     allow create: if d().keys().hasOnly(['bookingId']) && code(d().bookingId,'SB') &&
+      !exists(/databases/$(database)/documents/bookings/$(d().bookingId)) &&
       id == lockId(booking(d().bookingId).date,booking(d().bookingId).time) &&
       lock(id).minutes == booking(d().bookingId).minutes;
     allow read, update, delete: if admin();
@@ -90,6 +119,7 @@ service cloud.firestore {
     allow read: if true;
     allow create: if admin() || (d().keys().hasOnly(['date','time','minutes']) && date(d().date) && time(d().time)
       && dur(d().minutes) && id == lockId(d().date,d().time) && code(proof(id).bookingId,'SB')
+      && !exists(/databases/$(database)/documents/bookings/$(proof(id).bookingId))
       && booking(proof(id).bookingId).minutes == d().minutes
       && !exists(/databases/$(database)/documents/blocked/$(id))
       && !exists(/databases/$(database)/documents/blocked/$(d().date + '_ALL')));

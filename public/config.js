@@ -11,5 +11,6 @@ export const CONFIG = {
   bookingWindowDays: 60, closedWeekdays: [],
   firebase: { apiKey: 'YOUR_API_KEY', authDomain: '', projectId: '', storageBucket: '', messagingSenderId: '', appId: '' },
   appCheckSiteKey: '',
+  appCheckProvider: 'enterprise',
   emailjs: { publicKey: '', serviceId: '', clientTemplateId: '', ownerTemplateId: '' }
 };

@@ -44,6 +44,18 @@ export function rateOk(action, n, mins) {
   list.push(now); localStorage.setItem(k, JSON.stringify(list)); return true;
 }
 
+// Successful reservations only; separate from legacy attempt counters. Not a server-side limit.
+export function bookingWait(storage = localStorage, now = Date.now()) {
+  let list = [];
+  try { list = JSON.parse(storage.getItem('ss_successful_bookings_v1') || '[]').filter(t => Number.isFinite(t) && t <= now && now-t < 3600000); } catch {}
+  return list.length < 3 ? 0 : Math.max(1, Math.ceil((Math.min(...list)+3600000-now)/60000));
+}
+export function recordBooking(storage = localStorage, now = Date.now()) {
+  let list = [];
+  try { list = JSON.parse(storage.getItem('ss_successful_bookings_v1') || '[]').filter(t => Number.isFinite(t) && t <= now && now-t < 3600000); } catch {}
+  try { storage.setItem('ss_successful_bookings_v1', JSON.stringify([...list,now].slice(-3))); } catch {}
+}
+
 // Honeypot: a hidden field real people never fill in.
 export const isBot = el => !!(el && el.value);
 

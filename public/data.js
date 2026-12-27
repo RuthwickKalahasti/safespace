@@ -4,22 +4,25 @@
 export async function createStore(cfg) {
   const fb = cfg.firebase || {};
   if (fb.apiKey && !fb.apiKey.startsWith('YOUR')) {
-    try { return withAdminSession(await firebaseStore(fb, cfg.appCheckSiteKey, cfg.slots)); }
+    try { return withAdminSession(await firebaseStore(fb, cfg.appCheckSiteKey, cfg.slots, cfg.appCheckProvider)); }
     catch (e) { console.error('Firebase init failed', e.code || e.name); return unavailableStore(); }
   }
   return cfg.demoMode === true ? withAdminSession(localStore()) : unavailableStore();
 }
 
-async function firebaseStore(fbConfig, appCheckKey, slots = []) {
+async function firebaseStore(fbConfig, appCheckKey, slots = [], appCheckProvider = 'enterprise') {
   const V = '10.12.2', base = `https://www.gstatic.com/firebasejs/${V}/`;
   const [appMod, fs, au] = await Promise.all([
     import(base + 'firebase-app.js'), import(base + 'firebase-firestore.js'), import(base + 'firebase-auth.js')
   ]);
   const app = appMod.initializeApp(fbConfig);
-  // App Check (reCAPTCHA v3): proves requests come from this website, not a script. Needs CONFIG.appCheckSiteKey.
+  // Optional during rollout; enforce in Firebase only after verified token traffic.
+  // Configured initialization errors fail closed via createStore, never fall back to demo.
   if (appCheckKey) {
-    try { const ac = await import(base + 'firebase-app-check.js'); ac.initializeAppCheck(app, { provider: new ac.ReCaptchaV3Provider(appCheckKey), isTokenAutoRefreshEnabled: true }); }
-    catch (e) { console.warn('App Check could not start', e); }
+    const ac = await import(base + 'firebase-app-check.js');
+    if (!['enterprise','v3'].includes(appCheckProvider)) throw new Error('Unknown App Check provider');
+    const Provider = appCheckProvider === 'v3' ? ac.ReCaptchaV3Provider : ac.ReCaptchaEnterpriseProvider;
+    ac.initializeAppCheck(app, { provider: new Provider(appCheckKey), isTokenAutoRefreshEnabled: true });
   }
   const db = fs.getFirestore(app);
   const auth = au.getAuth(app);
@@ -62,6 +65,18 @@ async function firebaseStore(fbConfig, appCheckKey, slots = []) {
       }
       await b.commit();
     },
+    async releaseUnpaid(id) {
+      await fs.runTransaction(db, async tx=>{
+        const get=async(c,i)=>{const snap=await tx.get(ref(c,i));return snap.exists()?snap.data():null;};
+        const [booking,status,payment]=await Promise.all([get('bookings',id),get('bookingStatus',id),get('payments',id+'_PAY')]);
+        if(!booking || !status || booking.date!==status.date || booking.time!==status.time)throw new Error('Booking details do not match');
+        const key=booking.date+'_'+booking.time.replace(/[: ]/g,'');
+        const [lock,proof]=await Promise.all([get('slotLocks',key),get('reservationProof',key)]);
+        const ops=unpaidReleaseOps(id,booking,status,payment,lock,proof);
+        for(const [op,c,i,d] of ops){if(op==='delete')tx.delete(ref(c,i));else tx.update(ref(c,i),d);}
+      });
+    },
+    async getFresh(c,id){const s=await fs.getDocFromServer(ref(c,id));return s.exists()?{id:s.id,...s.data()}:null;},
     async get(c, id) { const s = await fs.getDoc(ref(c, id)); return s.exists() ? { id: s.id, ...s.data() } : null; },
     async where(c, field, value) { return rows(await fs.getDocs(fs.query(fs.collection(db, c), fs.where(field, '==', value)))); },
     listen(c, cb, filter) { const col=fs.collection(db,c); return fs.onSnapshot(filter ? fs.query(col, fs.where(filter.field,'==',filter.value)) : col, s => cb(rows(s)), err => cb(null, err)); },
@@ -99,6 +114,16 @@ function localStore() {
       const colls = [...new Set(ops.map(o => o[1]))];
       emit(colls); chan?.postMessage(colls);
     },
+    async releaseUnpaid(id) {
+      if(!user)throw new Error('Admin sign-in required');
+      const d=load(), b=d.bookings?.[id], st=d.bookingStatus?.[id], p=d.payments?.[id+'_PAY'];
+      if(!b)throw new Error('Booking not found');
+      const key=b.date+'_'+b.time.replace(/[: ]/g,'');
+      const ops=unpaidReleaseOps(id,b,st,p,d.slotLocks?.[key],d.reservationProof?.[key]);
+      for(const [op,c,i,v] of ops){if(op==='delete')delete d[c][i];else d[c][i]={...d[c][i],...v};}
+      save(d);const cols=[...new Set(ops.map(o=>o[1]))];emit(cols);chan?.postMessage(cols);
+    },
+    async getFresh(c,id){const v=load()[c]?.[id];return v?{id,...v}:null;},
     async get(c, id) { const v = load()[c]?.[id]; return v ? { id, ...v } : null; },
     async where(c, f, val) { return Object.entries(load()[c] || {}).filter(([, v]) => v[f] === val).map(([id, v]) => ({ id, ...v })); },
     listen(c, cb) {
@@ -117,11 +142,18 @@ function localStore() {
 
 function unavailableStore() {
   const fail = async () => { throw new Error('Service unavailable'); };
-  return { live:false, available:false, batch:fail, get:fail, where:fail, signIn:fail, signOut:fail,
+  return { live:false, available:false, batch:fail, releaseUnpaid:fail, getFresh:fail, get:fail, where:fail, signIn:fail, signOut:fail,
     listen(c,cb){ queueMicrotask(()=>cb([],new Error('Service unavailable'))); return ()=>{}; },
     onAuth(cb){ cb(null); return ()=>{}; } };
 }
 
+// Owner-only release: both status records must still be unpaid, and the lock must belong to this booking.
+export function unpaidReleaseOps(id,b,s,p,l,proof,now=Date.now()){
+  if(!b || !s || b.status!=='new' || s.status!=='new' || p || b.date!==s.date || b.time!==s.time)throw new Error('Booking is no longer eligible for unpaid release');
+  if(!l || !proof || proof.bookingId!==id || l.date!==b.date || l.time!==b.time || l.minutes!==b.minutes)throw new Error('Reservation ownership could not be verified');
+  const key=b.date+'_'+b.time.replace(/[: ]/g,''), change={status:'cancelled',updatedAt:now};
+  return [['update','bookings',id,change],['update','bookingStatus',id,change],['delete','slotLocks',key],['delete','reservationProof',key]];
+}
 // The browser lock is a convenience layer, not a replacement for backend authorization.
 // Format checks only: they do not prove that any money was received.
 export function validPaymentReference(method, value, meeting) {

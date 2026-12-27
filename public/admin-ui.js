@@ -19,12 +19,20 @@ export function bindReferenceCopy(root, notify) {
 export function paymentState(status, hasPayment) {
   if(['confirmed','completed'].includes(status))return 'recorded-paid';
   if(status==='rescheduled')return hasPayment?'review':'not-submitted';
-  if(status==='pending' && hasPayment)return 'review';
+  if(status==='pending')return hasPayment?'review':'reconcile';
+  if(hasPayment)return 'reconcile';
   return 'not-submitted';
 }
-export const paymentLabel = state => ({'recorded-paid':'Recorded paid','review':'Needs verification','not-submitted':'Not submitted'}[state] || 'Unknown');
+export const paymentLabel = state => ({'recorded-paid':'Recorded paid','review':'Needs verification','not-submitted':'Not submitted','reconcile':'Needs reconciliation'}[state] || 'Unknown');
+export function paymentStatusText(status, hasPayment, method) {
+  const state=paymentState(status,hasPayment);
+  return state==='review' && method==='cash'?'Cash due — verify receipt':state==='recorded-paid' && !hasPayment?'Recorded paid — payment record missing':paymentLabel(state);
+}
+export function paymentMethodLabel(payment) {
+  return payment ? ({upi:'UPI',bank:'Bank transfer',cash:'Cash (in person)'}[payment.method] || 'Unknown method') : 'Not submitted';
+}
 export function sessionLabel(status) {
-  return ({new:'Reserved',pending:'Reserved',confirmed:'Confirmed',completed:'Completed',rescheduled:'Rescheduled'}[status] || 'Unknown');
+  return ({new:'Reserved',pending:'Reserved',confirmed:'Confirmed',completed:'Completed',rescheduled:'Rescheduled',cancelled:'Cancelled'}[status] || 'Unknown');
 }
 export const needsReview = (status,hasPayment) => paymentState(status,hasPayment)==='review';
 export const canComplete = (status,hasPayment) => status==='confirmed' && !!hasPayment;
