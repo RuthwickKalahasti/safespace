@@ -446,3 +446,7 @@ body[data-screen="admin"]:has(#adminApp:not([hidden])) #quickExit{display:none}
 @media(max-width:560px){.am-head,.am-body{padding:14px}.am-details{gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}.am-details>div{padding:8px}.am-actions .btn{white-space:normal}.admin-head .admin-actions .btn{white-space:normal}.admin-empty{min-height:160px}}
 
 .quick-exit{top:auto;right:auto;bottom:22px;left:14px}
+/* Keep the safety control clear of the booking checkout bar and constrain the customer summary too. */
+body[data-screen="book"] .quick-exit{top:84px;bottom:auto;left:14px;right:auto}
+.sum-card>div,.sum-card b{min-width:0;overflow-wrap:anywhere}
+#bkId{display:inline;overflow-wrap:anywhere;word-break:break-word}
