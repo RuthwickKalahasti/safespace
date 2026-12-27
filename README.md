@@ -19,3 +19,11 @@ Install test dependencies with `npm --prefix tests install`. Start a Firestore e
 
 ## Roadmap
 Server-side abuse prevention and App Check; verified customer identity; payment gateway webhooks; expiring reservations; cancellations and refunds; reminders; retention and deletion; privacy-preserving operational metrics; error monitoring.
+
+## v1.2 — Unified administrator experience
+- Listener Login is visible in the customer navigation; private tools remain behind Firebase authentication and rules.
+- The admin overview links to inbox, bookings, payment review, availability, payouts and encrypted backups within the same Hosting site.
+- Payment review defaults to submitted payments awaiting verification; duplicate non-cash references are flagged and blocked in both review interfaces. This is a UI safeguard, not a server-side uniqueness guarantee.
+- Admin session is locked after 15 minutes of inactivity in the same tab, including across payout navigation. Quick Exit initiates sign-out and immediately redirects after clearing session storage; backend authorization remains the Firestore rules. It is not a full device privacy guarantee.
+- Manual verification is still required. No new paid service or automatic transaction is enabled.
+- Deploy only the changed public files with the private production config intact; do not deploy the public demo config or rules. Browser and emulator CI must pass before production.

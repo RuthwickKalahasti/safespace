@@ -1,7 +1,7 @@
 import { CONFIG } from './config.js';
 import { crisisCheck, hasRisk, rateOk, isBot, consentRecord } from './safety.js';
 import { STRINGS, LANGS } from './i18n.js';
-import { createStore } from './data.js';
+import { createStore, paymentRefKey } from './data.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -424,14 +424,15 @@ $('#fbSend').onclick = async () => {
 };
 
 /* ---------- admin ---------- */
-const A = { tab: 'vents', filter: 'all', sel: null, d: { vents: [], bookings: [], bookingStatus: [], payments: [], blocked: [], feedback: [], testimonials: [] }, unsubs: [], msgUnsub: null, started: false, prefillDate: '' };
+const A = { tab: 'overview', filter: 'all', sel: null, d: { vents: [], bookings: [], bookingStatus: [], payments: [], blocked: [], feedback: [], testimonials: [] }, unsubs: [], msgUnsub: null, started: false, prefillDate: '' };
 let adminBooted = false, mainKey = '';
 function initAdmin() {
   if (adminBooted) return; adminBooted = true;
   if (!store.live) $('#adminLoginHint').textContent = store.available ? 'Demo mode: any email with password "demo".' : 'Sign-in is temporarily unavailable.';
   store.onAuth(user => { if (store.live && user && user.uid!==CONFIG.adminUid) { store.signOut(); toast('Admin access denied.'); return; } $('#adminLogin').hidden = !!user; $('#adminApp').hidden = !user; user ? startAdmin() : stopAdmin(); });
 }
-$('#adminForm').onsubmit = async e => { e.preventDefault(); try { await store.signIn($('#adminEmail').value.trim(), $('#adminPw').value); } catch (err) { toast(err.message?.replace('Firebase: ', '') || 'Sign-in failed'); } };
+$('#adminForm').onsubmit = async e => { e.preventDefault(); const btn=$('#adminForm button[type=submit]'); btn.disabled=true; try { await store.signIn($('#adminEmail').value.trim(), $('#adminPw').value); } catch (err) { toast(err.message?.replace('Firebase: ', '') || 'Sign-in failed'); } finally { $('#adminPw').value=''; btn.disabled=false; } };
+addEventListener('safespace-session-expired',()=>toast('Session locked after inactivity. Please sign in again.'));
 $('#adminOut').onclick = () => store.signOut();
 function startAdmin() {
   if (A.started) return; A.started = true;
@@ -452,31 +453,42 @@ function bookingRows() {
 function renderAdmin() {
   $('#cntVents').textContent = A.d.vents.filter(v => v.status === 'new').length || '';
   $('#cntBookings').textContent = A.d.bookingStatus.filter(s => ['new', 'pending'].includes(s.status)).length || '';
+  $('#cntPayments').textContent = bookingRows().filter(b=>b.pay && b.status==='pending').length || '';
   $$('#adminTabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.atab === A.tab));
   const fWrap = $('#adminFilter');
-  if (A.tab === 'vents' || A.tab === 'bookings') {
+  if (['vents','bookings','payments'].includes(A.tab)) {
     fWrap.hidden = false;
-    const opts = A.tab === 'vents' ? ['all', 'new', 'replied', 'completed'] : ['all', 'new', 'pending', 'confirmed', 'rescheduled', 'completed'];
+    const opts = A.tab === 'vents' ? ['all', 'new', 'replied', 'completed'] : A.tab==='payments' ? ['pending','all','confirmed','completed'] : ['all', 'new', 'pending', 'confirmed', 'rescheduled', 'completed'];
     pills(fWrap, opts, { selected: A.filter, labels: { all: 'All', ...STATUS }, onChange: v => { A.filter = v; renderAdmin(); } });
   } else fWrap.hidden = true;
   const ib = $('#inbox');
   if (A.tab === 'vents') {
     const rows = A.d.vents.slice().sort((a, b) => b.createdAt - a.createdAt).filter(v => A.filter === 'all' || v.status === A.filter);
     ib.innerHTML = rows.map(v => `<li><button data-sel="${esc(v.id)}" aria-current="${A.sel === v.id}"><span class="row"><span class="nm">${esc(v.nickname)}</span>${badge(v.status)}${v.riskFlag ? '<span class="badge risk">⚠ Crisis words</span>' : ''}</span><span class="pv">${esc(v.message)}</span><span class="meta"><span class="tag">${esc(v.language)}</span><span class="tag">${esc(v.mood)}</span><span class="tag">${fmtTs(v.createdAt)}</span></span></button></li>`).join('') || '<li class="muted small center pad">Nothing here yet.</li>';
-  } else if (A.tab === 'bookings') {
-    const rows = bookingRows().filter(b => A.filter === 'all' || b.status === A.filter);
+  } else if (A.tab === 'bookings' || A.tab==='payments') {
+    const rows = bookingRows().filter(b => (A.tab!=='payments' || b.pay) && (A.filter === 'all' || b.status === A.filter));
     ib.innerHTML = rows.map(b => `<li><button data-sel="${esc(b.id)}" aria-current="${A.sel === b.id}"><span class="row"><span class="nm">${esc(b.name)}</span>${badge(b.status)}${b.riskFlag ? '<span class="badge risk">⚠ Crisis words</span>' : ''}</span><span class="pv">${fmtDate(b.date)}, ${esc(b.time)} · ${b.minutes} min · ${inr(b.pay?.amountPaid ?? b.amount)}</span><span class="meta"><span class="tag">${esc(b.language)}</span><span class="tag">${b.meeting === 'inperson' ? 'In person' : esc(b.mode)}</span>${b.pay ? `<span class="tag">${esc(METHOD_NAME[b.pay.method])}</span>` : ''}${b.rescheduleRequest ? '<span class="tag">Reschedule asked</span>' : ''}</span></button></li>`).join('') || '<li class="muted small center pad">No bookings yet.</li>';
   } else if (A.tab === 'feedback') {
     const pub = new Set(A.d.testimonials.map(x => x.id));
     ib.innerHTML = A.d.feedback.slice().sort((a, b) => b.createdAt - a.createdAt).map(f => `<li><button data-sel="${esc(f.id)}" aria-current="${A.sel === f.id}"><span class="row"><span class="nm">${SCORE_EMOJI[f.score - 1]} ${f.score}/5</span>${pub.has(f.id) ? '<span class="badge st-confirmed">Published</span>' : ''}</span><span class="pv">${esc(f.text) || 'No comment'}</span><span class="meta"><span class="tag">${fmtTs(f.createdAt)}</span></span></button></li>`).join('') || '<li class="muted small center pad">No feedback yet.</li>';
-  } else ib.innerHTML = '<li class="muted small pad">Block dates or hours on the right. Booked slots lock automatically.</li>';
+  } else ib.innerHTML = A.tab==='overview' ? '<li class="muted small pad">Choose a section to manage your sessions.</li>' : '<li class="muted small pad">Block dates or hours on the right. Booked slots lock automatically.</li>';
   renderAdminMain();
 }
-$('#adminTabs').onclick = e => { const b = e.target.closest('[data-atab]'); if (!b) return; A.tab = b.dataset.atab; A.filter = 'all'; A.sel = null; A.msgUnsub?.(); A.msgUnsub = null; mainKey = ''; renderAdmin(); };
+function selectAdminTab(tab) { A.tab=tab; A.filter=tab==='payments'?'pending':'all'; A.sel=null; A.msgUnsub?.(); A.msgUnsub=null; mainKey=''; renderAdmin(); }
+$('#adminTabs').onclick = e => { const b=e.target.closest('[data-atab]'); if(b)selectAdminTab(b.dataset.atab); };
+function isDuplicatePayment(b) { const key=paymentRefKey(b?.pay); return !!key && A.d.payments.some(p=>p.bookingId!==b.id && paymentRefKey(p)===key); }
+function renderAdminOverview(main) {
+ const rows=bookingRows(), pending=rows.filter(b=>b.pay && b.status==='pending'), paid=rows.filter(b=>['confirmed','completed'].includes(b.status));
+ const total=paid.reduce((n,b)=>n+Number(b.pay?.amountPaid||0),0);
+ const metrics=[['New messages',A.d.vents.filter(v=>v.status==='new').length],['Bookings',rows.length],['Payments to review',pending.length],['Confirmed revenue',inr(total)]];
+ main.innerHTML='<div class="admin-overview"><h2 class="h2">Overview</h2><div class="admin-kpis">'+metrics.map(([label,value])=>'<article><span>'+esc(label)+'</span><b>'+esc(value)+'</b></article>').join('')+'</div><h3>Manage SafeSpace</h3><div class="admin-shortcuts"><button class="btn btn-outline" data-admin-tab="vents">Listener Inbox</button><button class="btn btn-outline" data-admin-tab="bookings">Manage bookings</button><button class="btn btn-primary" data-admin-tab="payments">Review payments</button><button class="btn btn-outline" data-admin-tab="slots">Availability</button><a class="btn btn-outline" href="admin-payouts.html">Income &amp; payouts</a><a class="btn btn-outline" href="admin-payouts.html#backupBar">Encrypted backups</a></div><p class="muted small mt">Manual payment verification: check the actual transaction in your payment account before confirming. Duplicate references are blocked in this review interface.</p></div>';
+}
+$('#adminMain').addEventListener('click',e=>{const b=e.target.closest('[data-admin-tab]');if(b)selectAdminTab(b.dataset.adminTab);});
 $('#inbox').onclick = e => { const b = e.target.closest('[data-sel]'); if (!b) return; A.sel = b.dataset.sel; renderAdmin(); if (innerWidth < 900) $('#adminMain').scrollIntoView({ behavior: 'smooth' }); };
 const CRISIS_NOTE = '<p class="risk-note">⚠ This message contains crisis words. Reply soon, share Tele-MANAS 14416 / 112, and follow your crisis steps (CRISIS_PROTOCOL.md).</p>';
 function renderAdminMain() {
   const main = $('#adminMain');
+  if (A.tab === 'overview') { mainKey=''; return renderAdminOverview(main); }
   if (A.tab === 'slots') { mainKey = ''; return renderSlotAdmin(main); }
   if (A.tab === 'feedback') { mainKey = ''; return renderFeedbackMain(main); }
   const item = A.tab === 'vents' ? A.d.vents.find(v => v.id === A.sel) : bookingRows().find(b => b.id === A.sel);
@@ -511,12 +523,13 @@ function renderAdminMain() {
   }
   const box = $('#reschedBox'), wasOpen = box && !box.hidden;
   $('#amHead').innerHTML = head;
+  if (A.tab!=='vents' && isDuplicatePayment(item)) { const warning=document.createElement('p'); warning.className='risk-note'; warning.textContent='Duplicate transaction reference. Investigate before confirming.'; $('#amHead').append(warning); const confirmBtn=$('[data-act=confirmed]'); if(confirmBtn)confirmBtn.disabled=true; }
   if (wasOpen) $('#reschedBox').hidden = false;
 }
 $('#adminMain').addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return; e.preventDefault();
   const act = b.dataset.act, id = A.sel, now = Date.now();
-  const bk = A.tab === 'bookings' ? bookingRows().find(x => x.id === id) : null;
+  const bk = ['bookings','payments'].includes(A.tab) ? bookingRows().find(x => x.id === id) : null;
   try {
     if (act === 'send') {
       const txt = $('#aMsg').value.trim(); if (!txt) return;
@@ -526,7 +539,9 @@ $('#adminMain').addEventListener('click', async e => {
     } else if (act === 'vent-completed') await store.batch([['update', 'vents', id, { status: 'completed', updatedAt: now }]]);
     else if (act === 'vent-delete') { if (!confirm('Permanently delete this message?')) return; A.sel = null; await store.batch([['delete', 'vents', id], ['delete', 'threads', id]]); }
     else if (act === 'confirmed' || act === 'completed') {
-      if (act==='confirmed' && (!bk?.pay || !confirm('Confirm only after verifying the actual amount and transaction in your payment account (or cash received). Continue?'))) return toast('Verify payment before confirming.');
+      if (act==='confirmed' && isDuplicatePayment(bk)) return toast('Duplicate reference: investigate before confirming.');
+      if (act==='completed' && (!bk?.pay || !['confirmed','rescheduled'].includes(bk.status))) return toast('Verify the payment before completing the session.');
+      if (act==='confirmed' && (!bk?.pay || bk.status!=='pending' || !confirm('Confirm only after verifying the actual amount and transaction in your payment account (or cash received). Continue?'))) return toast('Verify payment before confirming.');
       await store.batch([['update', 'bookings', id, { status: act, updatedAt: now }], ['update', 'bookingStatus', id, { status: act, updatedAt: now }]]);
       if (act === 'confirmed' && bk?.contactType === 'email') {
         const ok = await sendEmail(CONFIG.emailjs.clientTemplateId, { ...emailParams(bk), amount: inr(bk.pay?.amountPaid ?? bk.amount), to_email: bk.contact, subject: `Payment received: your SafeSpace session is confirmed · ${fmtDate(bk.date)}, ${bk.time} IST`, status_line: 'Payment received and verified. Your session is confirmed. Your call/chat/video link (or the meeting spot for in-person) will be shared before your slot.' });

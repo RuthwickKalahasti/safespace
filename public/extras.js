@@ -266,7 +266,7 @@ function bind() {
   let lastEsc = 0; document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; const n = Date.now(); if (n - lastEsc < 600) quickExit(); lastEsc = n; });
   window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (!h.startsWith('tools')) { if (BR.running) brStop(); } });
 }
-function quickExit() { sndStop(); try { sessionStorage.clear(); } catch {} location.replace('https://www.google.com/search?q=weather+today'); }
+function quickExit() { sndStop(); dispatchEvent(new Event('safespace-quick-exit')); try { sessionStorage.clear(); } catch {} location.replace('https://www.google.com/search?q=weather+today'); }
 
 function registerPWA() {
   if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;

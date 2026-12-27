@@ -408,3 +408,14 @@ body[data-screen="book"] .wa-float,body[data-screen="admin"] .wa-float,body[data
   .brand{min-width:0;flex-shrink:1;font-size:1rem;gap:5px}
   .brand-dot{flex:0 0 18px;width:18px;height:18px}
 }
+
+/* Phase 2: owner navigation and unified dashboard */
+.nav-links .listener-link{border:1px solid var(--line);color:var(--sage-600);font-weight:650}
+.admin-overview{padding:24px;min-width:0}
+.admin-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0 26px}
+.admin-kpis article{background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}
+.admin-kpis span{display:block;color:var(--muted);font-size:.85rem}.admin-kpis b{display:block;font-size:1.65rem;overflow-wrap:anywhere}
+.admin-shortcuts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.admin-shortcuts .btn{white-space:normal;text-align:center;min-height:44px}
+.admin-side .tabs{flex-wrap:wrap;overflow:visible}.admin-side .tabs button{flex:1 1 42%;white-space:normal}
+@media(max-width:560px){.admin-overview{padding:15px}.admin-kpis article{padding:12px}.admin-kpis b{font-size:1.3rem}.admin-shortcuts{grid-template-columns:1fr}.admin-side{max-height:none}.admin-main{min-height:0}.admin-grid{min-height:0}.admin-head .admin-actions{margin-left:0}.admin-kpis{gap:8px}}

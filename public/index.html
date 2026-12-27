@@ -28,6 +28,7 @@
       <a href="#about" data-i18n="nav.about">About & FAQ</a>
       <a href="#check" data-i18n="nav.check">Check Booking</a>
       <a href="#crisis" class="crisis-link" data-i18n="nav.crisis">Crisis Help</a>
+      <a href="#admin" class="listener-link">Listener Login</a>
     </nav>
     <div class="nav-tools">
       <label class="sr" for="langSelect">Language</label>
@@ -282,7 +283,7 @@
   </div>
   <div id="adminApp" hidden>
     <div class="admin-head">
-      <h1 class="h2">Listener Inbox</h1>
+      <div><h1 class="h2">Listener Dashboard</h1><p class="muted small" style="margin:0">Private admin workspace · auto-locks after 15 minutes of inactivity</p></div>
       <span class="live" id="liveBadge"><i></i>Connecting…</span>
       <div class="admin-actions">
         <a class="btn btn-outline btn-sm" href="admin-payouts.html">Payouts, income &amp; backups</a>
@@ -292,13 +293,17 @@
     <div class="admin-grid">
       <aside class="card admin-side">
         <div class="tabs small-tabs" id="adminTabs">
-          <button data-atab="vents" aria-selected="true">Anonymous Messages <i id="cntVents"></i></button>
+          <button data-atab="overview" aria-selected="true">Overview</button>
+          <button data-atab="vents" aria-selected="false">Listener Inbox <i id="cntVents"></i></button>
           <button data-atab="bookings" aria-selected="false">Bookings <i id="cntBookings"></i></button>
+          <button data-atab="payments" aria-selected="false">Payment review <i id="cntPayments"></i></button>
           <button data-atab="slots" aria-selected="false">Manage Slots</button>
           <button data-atab="feedback" aria-selected="false">Feedback</button>
         </div>
         <div class="pills small-pills" id="adminFilter"></div>
         <ul class="inbox" id="inbox"></ul>
+        <a class="btn btn-outline btn-block" href="admin-payouts.html">Income, payouts &amp; backups</a>
+        <a class="btn btn-ghost btn-block" href="#home">Customer website</a>
       </aside>
       <section class="card admin-main" id="adminMain"><p class="muted center pad-lg">Select a message or booking.</p></section>
     </div>

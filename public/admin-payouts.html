@@ -95,7 +95,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}th.num{text-align:righ
 <header class="top"><div class="wrap">
   <a class="brand" href="index.html#home"><span class="dot"></span>SafeSpace <small>Payouts</small></a>
   <div class="top-r">
-    <a class="btn btn-ghost btn-xs" href="index.html#admin">Full admin inbox</a>
+    <a class="btn btn-ghost btn-xs" href="index.html#admin">Admin dashboard</a>
     <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch to Evening Calm">🌙</button>
     <button class="btn btn-outline btn-xs" id="logoutBtn" type="button" hidden>Log out</button>
   </div>
@@ -172,7 +172,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}th.num{text-align:righ
 // placeholder values there: apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId.
 import { CONFIG } from './config.js';
 import { encryptBackup } from './backup-crypto.js';
-import { createStore } from './data.js';
+import { createStore, paymentRefKey } from './data.js';
 import { countUp } from './motion.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -200,9 +200,10 @@ $('#loginForm').onsubmit = async e => {
   e.preventDefault(); const btn = $('#loginBtn'); $('#loginErr').textContent = ''; btn.disabled = true; btn.textContent = 'Logging in…';
   try { await store.signIn($('#email').value.trim(), $('#password').value); }
   catch (err) { $('#loginErr').textContent = /invalid|wrong|not-found|credential/i.test(err.code || err.message) ? 'Email or password is incorrect.' : (err.message || 'Login failed.'); }
-  finally { btn.disabled = false; btn.textContent = 'Log in'; }
+  finally { $('#password').value=''; btn.disabled = false; btn.textContent = 'Log in'; }
 };
 $('#logoutBtn').onclick = () => store.signOut();
+addEventListener('safespace-session-expired',()=>{ $('#loginErr').textContent='Session locked after inactivity. Please sign in again.'; });
 
 /* ---------- data ---------- */
 function liveRows() {
@@ -285,6 +286,7 @@ function waLink(r) {
   const msg = `Hi ${r.name}, this is ${CONFIG.ownerName} from SafeSpace about your booking ${r.id} on ${fmtDate(r.date)}, ${r.time} IST (${r.minutes} min, ${r.language}).`;
   return `https://wa.me/${n}?text=${encodeURIComponent(msg)}`;
 }
+function duplicateRef(r) { const key=paymentRefKey(r); return !!key && S.rows.some(x=>x.id!==r.id && paymentRefKey(x)===key); }
 function drawTable() {
   const rows = filtered();
   $$('th[data-sort]').forEach(th => th.setAttribute('aria-sort', th.dataset.sort === S.sort[0] ? (S.sort[1] > 0 ? 'ascending' : 'descending') : 'none'));
@@ -296,10 +298,10 @@ function drawTable() {
     <td>${esc(r.language)}</td>
     <td class="num"><b>${inr(r.amount)}</b>${r.promo ? `<br><small class="nm"><small>${esc(r.promo)}</small></small>` : ''}</td>
     <td>${METHOD[r.method] || '<span class="nm"><small>—</small></span>'}</td>
-    <td class="mono">${esc(r.utr || '—')}</td>
+    <td class="mono">${esc(r.utr || '—')}${duplicateRef(r)?'<br><strong>Duplicate reference</strong>':''}</td>
     <td><span class="badge b-${esc(r.status)}">${STATUS[r.status] || esc(r.status)}</span></td>
     <td><div class="acts">
-      <button class="btn btn-primary btn-xs" data-act="confirmed" data-id="${esc(r.id)}" ${['new', 'pending'].includes(r.status) ? '' : 'disabled'}>Verify & Confirm</button>
+      <button class="btn btn-primary btn-xs" data-act="confirmed" data-id="${esc(r.id)}" ${r.status==='pending' && r.method && !duplicateRef(r) ? '' : 'disabled'}>Verify & Confirm</button>
       <button class="btn btn-ghost btn-xs" data-act="completed" data-id="${esc(r.id)}" ${['confirmed', 'rescheduled'].includes(r.status) ? '' : 'disabled'}>Mark Completed</button>
       <a class="btn ${r.contactType === 'whatsapp' ? 'btn-wa' : 'btn-ghost'} btn-xs" href="${esc(waLink(r))}" target="_blank" rel="noopener">${r.contactType === 'whatsapp' ? 'Open WhatsApp' : 'Email'}</a>
     </div></td></tr>`).join('') : `<tr><td colspan="10" class="empty">${S.rows.length ? 'No bookings match these filters.' : 'No bookings yet. Turn on "Preview with sample data" to see how this looks.'}</td></tr>`;
@@ -322,6 +324,8 @@ async function sendConfirmEmail(r) {
 $('#rows').addEventListener('click', async e => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
   const r = S.rows.find(x => x.id === b.dataset.id); if (!r) return; const act = b.dataset.act;
+  if(act==='confirmed' && (r.status!=='pending'||!r.method||duplicateRef(r)))return toast('Payment must be submitted and unique before confirmation.');
+  if(act==='completed' && (!r.method||!['confirmed','rescheduled'].includes(r.status)))return toast('Verify payment before completion.');
   const q = act === 'confirmed' ? `Confirm payment of ${inr(r.amount)} for ${r.name} (${r.id})?${r.utr && r.utr !== 'CASH' ? `\nUTR: ${r.utr}\n\nCheck this UTR in your PhonePe/bank app first.` : ''}` : `Mark ${r.name}'s session (${r.id}) as completed?`;
   if (!confirm(q)) return;
   if (S.mock) { r.status = act; refresh(); return toast(`Sample data: marked ${STATUS[act]} (not saved).`); }

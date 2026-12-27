@@ -35,3 +35,9 @@ const key=await sub.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:b64(enc.salt),i
 assert.deepEqual(JSON.parse(Buffer.from(await sub.decrypt({name:'AES-GCM',iv:b64(enc.iv)},key,b64(enc.data))).toString()),backup);
 const bad=b64(enc.data);bad[0]^=1;await assert.rejects(sub.decrypt({name:'AES-GCM',iv:b64(enc.iv)},key,bad));
 console.log('PASS: backup encryption round trip and tamper rejection');
+
+const {paymentRefKey, ADMIN_IDLE_MS}=await import('data:text/javascript;base64,'+Buffer.from(storeCode).toString('base64'));
+assert.equal(paymentRefKey({method:'upi',utr:' ab 123 '}),'AB123');
+assert.equal(paymentRefKey({method:'cash',utr:'CASH'}),'');
+assert.equal(ADMIN_IDLE_MS,900000);
+console.log('PASS: payment reference normalization and inactivity policy');
