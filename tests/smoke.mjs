@@ -41,3 +41,13 @@ assert.equal(paymentRefKey({method:'upi',utr:' ab 123 '}),'AB123');
 assert.equal(paymentRefKey({method:'cash',utr:'CASH'}),'');
 assert.equal(ADMIN_IDLE_MS,900000);
 console.log('PASS: payment reference normalization and inactivity policy');
+
+const adminUI=await import('data:text/javascript;base64,'+Buffer.from(await readFile(resolve(pub,'admin-ui.js'),'utf8')).toString('base64'));
+assert.equal(adminUI.shortRef('SB-'+'A'.repeat(26)),'SB-AAAAA…AAAAA');
+assert.match(adminUI.referenceHTML('<script>abc</script>'),/&lt;script&gt;/);
+assert.equal(adminUI.paymentState('rescheduled',true),'review');
+assert.equal(adminUI.canComplete('rescheduled',true),false);
+assert.equal(adminUI.isReportablePaid({status:'completed',testBooking:true}),false);
+assert.equal(adminUI.isReportablePaid({status:'confirmed'}),true);
+assert.equal(adminUI.matchesBooking({pay:{utr:'ABCD123'}},'abcd'),true);
+console.log('PASS: compact reference escaping, payment states and test reporting policy');

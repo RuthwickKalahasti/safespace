@@ -27,3 +27,12 @@ Server-side abuse prevention and App Check; verified customer identity; payment 
 - Admin session is locked after 15 minutes of inactivity in the same tab, including across payout navigation. Quick Exit initiates sign-out and immediately redirects after clearing session storage; backend authorization remains the Firestore rules. It is not a full device privacy guarantee.
 - Manual verification is still required. No new paid service or automatic transaction is enabled.
 - Deploy only the changed public files with the private production config intact; do not deploy the public demo config or rules. Browser and emulator CI must pass before production.
+
+### v1.2.1 — admin usability and reporting
+
+- Compact booking/message/payment references expand and copy the original full value; no identifier migration.
+- Bounded details and payouts table cells; compact navigation; Quick Exit is a separate admin-header action, including payouts.
+- Search bookings by name, contact, complete booking ID or UTR. Payment and session labels are separate; only applicable actions are shown.
+- Rescheduling preserves the recorded payment state. Legacy "rescheduled" bookings with a payment submission require manual re-verification before completion; no historical data is migrated.
+- An administrator can explicitly mark a booking as a test (reversible). The private `bookings.testBooking` flag excludes it from recorded revenue and income CSV; booking counts, booking export and encrypted backups retain it. No records are automatically classified. Reconcile reports against actual receipts; this is not a payment gateway.
+- No changes to Firebase project configuration or rules. Keep existing production configuration. Preview hosting can share the production database; do not use real customer data for testing.

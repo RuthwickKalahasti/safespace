@@ -258,7 +258,7 @@ function bind() {
     else if (t.id === 'jarShake') renderJar();
     else if (t.dataset.artTag) renderArticles(t.dataset.artTag);
     else if (t.dataset.share) { const a = ARTICLES.find(x => x.id === t.dataset.share); const url = location.origin + location.pathname + '#resources'; try { if (navigator.share) await navigator.share({ title: a.title, text: a.title + ' · SafeSpace', url }); else { await navigator.clipboard.writeText(url); toast('Link copied.'); } } catch {} }
-    else if (t.id === 'quickExit') quickExit();
+    else if (t.id === 'quickExit' || t.hasAttribute('data-quick-exit')) quickExit();
   });
   document.addEventListener('submit', e => { if (e.target.id === 'qzForm') scoreQuiz(e); });
   document.addEventListener('input', e => { if (e.target.id === 'sndVol' && SND.master) SND.master.gain.value = +e.target.value; });
