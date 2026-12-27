@@ -2,6 +2,11 @@ rules_version = '2';
 service cloud.firestore {
  match /databases/{database}/documents {
   function admin() { return request.auth != null && request.auth.uid == 'DEMO_ADMIN_UID'; }
+  function verified() { return request.auth != null && request.auth.token.email_verified == true; }
+  function owns(row) { return verified() && row.ownerUid == request.auth.uid; }
+  function permitted(row) { return !('ownerUid' in row) || owns(row); }
+  function statusBefore(id) { return get(/databases/$(database)/documents/bookingStatus/$(id)).data; }
+  function canSubmit(id) { let s = statusBefore(id); return permitted(s) && (!('expiresAt' in s) || (request.time.toMillis() < s.expiresAt && bookingWindow(s))); }
   function d() { return request.resource.data; }
   function str(v,n) { return v is string && v.size() <= n; }
   function code(v,p) { return v is string && v.matches(p + '-[A-HJ-NP-Z2-9]{26}'); }
@@ -72,24 +77,26 @@ service cloud.firestore {
     allow read, update, delete: if admin();
   }
   match /bookings/{id} {
-    allow create: if code(id,'SB') && consent() && d().keys().hasOnly(['id','name','contact','contactType','meeting','mode','language','minutes','sessionName','amount','date','time','topic','note','location','status','createdAt','consent','riskFlag'])
+    allow create: if code(id,'SB') && consent() && d().keys().hasOnly(['id','name','contact','contactType','meeting','mode','language','minutes','sessionName','amount','date','time','topic','note','location','status','createdAt','consent','riskFlag','ownerUid','verifiedEmail'])
+      && owns(d()) && d().verifiedEmail == request.auth.token.email && (d().contactType != 'email' || d().contact == d().verifiedEmail)
       && d().id == id && d().status == 'new' && current(d().createdAt) && str(d().name,100) && d().name.size() > 0
       && validContact(d())
       && str(d().note,2000) && str(d().location,200) && str(d().topic,60) && str(d().sessionName,60) && d().riskFlag is bool
       && validMeeting(d()) && mode(d().mode) && lang(d().language) && price(d().amount,d().minutes) && date(d().date) && time(d().time) && bookingWindow(d())
-      && same(d(),status(id)) && proof(lockId(d().date,d().time)).bookingId == id
+      && same(d(),status(id)) && status(id).ownerUid == d().ownerUid && proof(lockId(d().date,d().time)).bookingId == id
       && lock(lockId(d().date,d().time)).minutes == d().minutes && noOverlap(d());
     allow read, update, delete: if admin();
   }
   // Long random IDs are bearer access keys. No short legacy code is public.
   match /bookingStatus/{id} {
-    allow get: if admin() || code(id,'SB');
+    allow get: if admin() || (code(id,'SB') && permitted(resource.data));
     allow list: if admin();
-    allow create: if code(id,'SB') && d().keys().hasOnly(['status','date','time','minutes','mode','meeting','language','amount','contactHash','createdAt'])
+    allow create: if code(id,'SB') && d().keys().hasOnly(['status','date','time','minutes','mode','meeting','language','amount','contactHash','createdAt','ownerUid','expiresAt'])
+      && owns(d()) && d().expiresAt == d().createdAt + 86400000
       && d().status == 'new' && current(d().createdAt) && d().contactHash is string && d().contactHash.matches('[0-9a-f]{64}')
-      && !exists(/databases/$(database)/documents/bookings/$(id)) && same(booking(id),d());
-    allow update: if admin() || (code(id,'SB') && current(d().updatedAt) &&
-      ((changes(['status','updatedAt']) && resource.data.status == 'new' && d().status == 'pending'
+      && !exists(/databases/$(database)/documents/bookings/$(id)) && same(booking(id),d()) && booking(id).ownerUid == d().ownerUid;
+    allow update: if admin() || (code(id,'SB') && permitted(resource.data) && current(d().updatedAt) &&
+      ((changes(['status','updatedAt']) && resource.data.status == 'new' && d().status == 'pending' && canSubmit(id)
        && !exists(/databases/$(database)/documents/payments/$(id + '_PAY')) && existsAfter(/databases/$(database)/documents/payments/$(id + '_PAY')))
        || (changes(['rescheduleRequest','updatedAt']) && d().rescheduleRequest == true && resource.data.get('rescheduleRequest',false) == false && resource.data.status in ['new','pending','confirmed','rescheduled'])));
     allow delete: if admin();
@@ -97,7 +104,7 @@ service cloud.firestore {
   match /payments/{id} {
     allow create: if d().keys().hasOnly(['bookingId','method','utr','amountPaid','promo','createdAt','screenshot'])
       && code(d().bookingId,'SB') && id == d().bookingId + '_PAY' && current(d().createdAt) &&
-      get(/databases/$(database)/documents/bookingStatus/$(d().bookingId)).data.status == 'new' &&
+      statusBefore(d().bookingId).status == 'new' && canSubmit(d().bookingId) &&
       status(d().bookingId).status == 'pending' && d().method in ['upi','bank','cash'] && str(d().utr,100)
       && ((d().method == 'cash' && d().utr == 'CASH' && booking(d().bookingId).meeting == 'inperson') ||
           (d().method == 'upi' && d().utr.matches('^[0-9]{12}$')) ||
@@ -125,6 +132,8 @@ service cloud.firestore {
       && !exists(/databases/$(database)/documents/blocked/$(d().date + '_ALL')));
     allow delete: if admin();
   }
+  match /paymentClaims/{id} { allow read, create: if admin(); }
+  match /paymentAudit/{id} { allow read, create: if admin(); }
   match /blocked/{id} { allow read: if true; allow write: if admin(); }
   match /feedback/{id} {
     allow create: if d().keys().hasOnly(['score','text','createdAt','publicationConsent']) && d().score is int
@@ -137,16 +146,16 @@ service cloud.firestore {
     allow delete: if admin();
   }
   match /threads/{id} {
-    allow get: if admin() || bearer(id);
-    allow create: if bearer(id) && d().keys().hasOnly(['type','createdAt']) && current(d().createdAt) &&
-      ((code(id,'SS') && d().type == 'vent' && existsAfter(/databases/$(database)/documents/vents/$(id))) ||
-       (code(id,'SB') && d().type == 'booking' && existsAfter(/databases/$(database)/documents/bookings/$(id))));
+    allow get: if admin() || (bearer(id) && permitted(resource.data));
+    allow create: if bearer(id) && d().keys().hasOnly(['type','createdAt','ownerUid']) && current(d().createdAt) &&
+      ((code(id,'SS') && d().type == 'vent' && !('ownerUid' in d()) && existsAfter(/databases/$(database)/documents/vents/$(id))) ||
+       (code(id,'SB') && d().type == 'booking' && owns(d()) && booking(id).ownerUid == d().ownerUid && existsAfter(/databases/$(database)/documents/bookings/$(id))));
     allow list, update, delete: if admin();
     match /messages/{m} {
-      allow read: if admin() || (bearer(id) && exists(/databases/$(database)/documents/threads/$(id)));
+      allow read: if admin() || (bearer(id) && exists(/databases/$(database)/documents/threads/$(id)) && permitted(get(/databases/$(database)/documents/threads/$(id)).data));
       allow create: if d().keys().hasOnly(['from','text','ts']) && str(d().text,3000) && d().text.size() > 0 && current(d().ts) &&
         exists(/databases/$(database)/documents/threads/$(id)) &&
-        ((admin() && d().from == 'listener') || (bearer(id) && d().from == 'visitor'));
+        ((admin() && d().from == 'listener') || (bearer(id) && d().from == 'visitor' && permitted(get(/databases/$(database)/documents/threads/$(id)).data)));
       allow delete: if admin();
     }
   }

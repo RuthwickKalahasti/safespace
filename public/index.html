@@ -188,6 +188,14 @@
       <h2 class="step-h"><span class="step-n">4</span><span data-i18n="book.s4">Your details</span></h2>
       <div class="two booking-contacts">
         <label class="field"><span>Name or alias</span><input id="bName" maxlength="100" autocomplete="name" placeholder="Any name you're comfortable with"></label>
+        <section class="card pad" id="customerAccount" hidden>
+          <h3>Verify your customer email</h3><p class="small muted">New reservations require a verified email account. You can still choose WhatsApp as your contact method. Older booking codes remain usable.</p>
+          <label class="field"><span>Account email</span><input id="customerEmail" type="email" autocomplete="username" maxlength="200"></label>
+          <label class="field"><span>Password</span><input id="customerPw" type="password" autocomplete="current-password" minlength="8"></label>
+          <div class="am-actions"><button class="btn btn-outline btn-sm" type="button" data-customer="register">Create account</button><button class="btn btn-primary btn-sm" type="button" data-customer="signin">Sign in</button><button class="btn btn-ghost btn-sm" type="button" data-customer="verify">Resend verification</button><button class="btn btn-ghost btn-sm" type="button" data-customer="refresh">Check verification</button><button class="btn btn-ghost btn-sm" type="button" data-customer="reset">Reset password</button><button class="btn btn-ghost btn-sm" type="button" data-customer="out">Sign out</button></div>
+          <p class="small" id="customerState" role="status"></p>
+          <button class="btn btn-ghost btn-sm" type="button" data-customer="delete">Delete customer login</button>
+        </section>
         <label class="field"><span>Email or WhatsApp number</span><input id="bContact" maxlength="200" autocomplete="email" placeholder="you@example.com or +91 98xxxxxxxx"><small class="muted">Keep your booking ID. Email confirmation is available only when email delivery is configured.</small></label>
       </div>
       <div class="field"><span>Topic</span><div class="pills" id="bookTopic"></div></div>
@@ -354,7 +362,7 @@
       <h2 class="h3" data-i18n="nav.check">Check Booking</h2>
       <form id="checkForm">
         <label class="field"><span>Booking ID</span><input id="chkId" placeholder="SB-… (private booking code)" maxlength="40" autocomplete="off" required></label>
-        <label class="field"><span>Email or phone used while booking</span><input id="chkContact" maxlength="200" required></label>
+        <p class="small muted">For newer bookings, first sign in to your verified customer account under <a href="#book">Book a Session</a>. Older codes still use the contact check.</p><label class="field"><span>Email or phone used while booking</span><input id="chkContact" maxlength="200" required></label>
         <button class="btn btn-primary" type="submit" data-i18n="check.btn">Check Status</button>
       </form>
       <div id="chkResult" aria-live="polite"></div>
