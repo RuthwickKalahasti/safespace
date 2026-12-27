@@ -47,6 +47,6 @@ export function rateOk(action, n, mins) {
 // Honeypot: a hidden field real people never fill in.
 export const isBot = el => !!(el && el.value);
 
-export const CONSENT_VERSION = '2026-12-24';
+export const CONSENT_VERSION = '2026-12-26';
 export const consentRecord = () => ({ version: CONSENT_VERSION, adult: true, at: Date.now() });
 export { esc };

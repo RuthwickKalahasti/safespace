@@ -124,7 +124,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}th.num{text-align:righ
     </div>
   </div>
 
-  <div class="backup-bar" id="backupBar"><span id="backupMsg">Back up your data regularly.</span><button class="btn btn-outline btn-xs" id="backupBtn" type="button">⬇ Download full backup</button></div>
+  <div class="backup-bar" id="backupBar"><span id="backupMsg">Back up your data regularly.</span><button class="btn btn-outline btn-xs" id="backupBtn" type="button">⬇ Download encrypted backup</button></div>
   <section class="kpis" aria-label="Summary">
     <div class="card kpi"><span>Total bookings</span><b id="kTotal">0</b><small id="kTotalSub"></small></div>
     <div class="card kpi ok"><span>Confirmed revenue</span><b id="kRev">₹0</b><small>Confirmed + completed</small></div>
@@ -171,6 +171,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}th.num{text-align:righ
 // Firebase settings live in config.js (CONFIG.firebase). For a fresh project, replace the
 // placeholder values there: apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId.
 import { CONFIG } from './config.js';
+import { encryptBackup } from './backup-crypto.js';
 import { createStore } from './data.js';
 import { countUp } from './motion.js';
 
@@ -192,16 +193,9 @@ $('#themeBtn').onclick = () => setTheme(document.documentElement.dataset.theme =
 
 /* ---------- auth ---------- */
 const store = await createStore(CONFIG);
-$('#modeNote').textContent = store.live ? `Connected to Firebase project ${CONFIG.firebase.projectId}` : 'Demo mode (no Firebase keys): use password "demo".';
+$('#modeNote').textContent = store.live ? `Connected to Firebase project ${CONFIG.firebase.projectId}` : (store.available ? 'Demo mode: use password "demo".' : 'Firebase unavailable; sign-in disabled.');
 let unsubs = [];
-store.onAuth(user => {
-  $('#loginView').hidden = !!user; $('#dash').hidden = !user; $('#logoutBtn').hidden = !user;
-  unsubs.forEach(u => u?.()); unsubs = [];
-  if (user) unsubs = ['bookings', 'bookingStatus', 'payments'].map(c => store.listen(c, (rows, err) => {
-    if (err) { toast(err.code === 'permission-denied' ? 'This account is not the admin. Access denied.' : 'Could not load data: ' + err.message); return; }
-    S.live[c] = rows || []; refresh();
-  }));
-});
+
 $('#loginForm').onsubmit = async e => {
   e.preventDefault(); const btn = $('#loginBtn'); $('#loginErr').textContent = ''; btn.disabled = true; btn.textContent = 'Logging in…';
   try { await store.signIn($('#email').value.trim(), $('#password').value); }
@@ -343,7 +337,7 @@ $$('th[data-sort]').forEach(th => th.onclick = () => { const k = th.dataset.sort
 ['#q', '#fStatus', '#fLang', '#fMethod'].forEach(s => $(s).addEventListener('input', drawTable));
 $('#mockToggle').onchange = e => { S.mock = e.target.checked; refresh(); };
 
-function csvCell(v) { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }
+function csvCell(v) { let s = String(v ?? ''); if (/^[\s\uFEFF]*[=+\-@]/.test(s) || /^[\t\r\n]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }
 function download(text, name, type) { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type })), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 
 /* ---------- income records (Indian FY, April-March) ---------- */
@@ -383,22 +377,27 @@ const BKEY = 'ss_last_backup';
 function drawBackup() {
   const last = +localStorage.getItem(BKEY) || 0, days = last ? Math.floor((Date.now() - last) / 864e5) : null, ok = days !== null && days < 30;
   $('#backupBar').classList.toggle('ok', ok);
-  $('#backupMsg').innerHTML = days === null ? '<b>No backup yet.</b> Download one and save it to Google Drive. Deleted data in Firestore cannot be recovered.'
+  $('#backupMsg').innerHTML = days === null ? '<b>No backup yet.</b> Download an encrypted backup and store it securely. Deleted data in Firestore cannot be recovered.'
     : ok ? `Last backup ${days === 0 ? 'today' : days + ' day' + (days === 1 ? '' : 's') + ' ago'} from this browser. Next one due in ${30 - days} days.`
     : `<b>Last backup was ${days} days ago.</b> Time to download a fresh one.`;
 }
 const snapshot = c => new Promise(res => { let u = null, done = false; u = store.listen(c, (rows, err) => { if (done) return; done = true; setTimeout(() => u?.(), 0); res(err ? { error: err.code || err.message } : rows || []); }); });
 $('#backupBtn').onclick = async () => {
   if (S.mock) return toast('Turn off sample data to back up your real data.');
+  const pass=prompt('Choose a backup encryption passphrase (minimum 12 characters). Keep it separately; it cannot be recovered.');
+  if (!pass) return; if(pass.length<12)return toast('Choose at least 12 characters.');
+  if(prompt('Confirm the backup passphrase')!==pass)return toast('Passphrases did not match.');
   const btn = $('#backupBtn'); btn.disabled = true; btn.textContent = 'Preparing…';
   try {
     const out = { app: 'SafeSpace', project: CONFIG.firebase.projectId, exportedAt: new Date().toISOString(), collections: {} };
-    for (const c of ['bookings', 'bookingStatus', 'payments', 'vents', 'feedback', 'testimonials', 'blocked', 'slotLocks']) out.collections[c] = await snapshot(c);
+    for (const c of ['bookings', 'bookingStatus', 'payments', 'vents', 'feedback', 'testimonials', 'blocked', 'slotLocks', 'threads','reservationProof']) { const rows=await snapshot(c); if (!Array.isArray(rows)) throw new Error('Cannot read '+c); out.collections[c]=rows; }
+    out.threadMessages={}; for (const th of out.collections.threads) { const rows=await snapshot(`threads/${th.id}/messages`); if(!Array.isArray(rows)) throw new Error('Cannot read thread messages'); out.threadMessages[th.id]=rows; }
     const n = Object.values(out.collections).reduce((t, v) => t + (Array.isArray(v) ? v.length : 0), 0);
-    download(JSON.stringify(out, null, 2), `safespace-backup-${new Date().toLocaleDateString('en-CA')}.json`, 'application/json');
-    localStorage.setItem(BKEY, Date.now()); drawBackup(); toast(`Backup downloaded (${n} records). Save it somewhere safe.`);
+    const encrypted=await encryptBackup(out,pass);
+    download(JSON.stringify(encrypted), `safespace-backup-${new Date().toLocaleDateString('en-CA')}.encrypted.json`, 'application/json');
+    localStorage.setItem(BKEY, Date.now()); drawBackup(); toast(`Backup downloaded (${n} records). Encrypted backup. Keep the passphrase separately and restrict access.`);
   } catch (err) { toast('Backup failed: ' + (err.code || err.message)); }
-  finally { btn.disabled = false; btn.textContent = '⬇ Download full backup'; }
+  finally { btn.disabled = false; btn.textContent = '⬇ Download encrypted backup'; }
 };
 
 /* ---------- CSV ---------- */
@@ -411,6 +410,18 @@ $('#csvBtn').onclick = () => {
   download(csv, `safespace-payouts-${new Date().toLocaleDateString('en-CA')}${S.mock ? '-sample' : ''}.csv`, 'text/csv;charset=utf-8');
   toast(`Exported ${rows.length} rows.`);
 };
+
+// Subscribe after all dashboard constants and handlers have initialized.
+store.onAuth(user => {
+  if (store.live && user && user.uid!==CONFIG.adminUid) { store.signOut(); toast('Admin access denied.'); return; }
+  $('#loginView').hidden = !!user; $('#dash').hidden = !user; $('#logoutBtn').hidden = !user;
+  unsubs.forEach(u => u?.()); unsubs = [];
+  if (!user) { S.live={bookings:[],bookingStatus:[],payments:[]}; S.rows=null; S.mock=false; $('#rows').textContent=''; }
+  if (user) unsubs = ['bookings', 'bookingStatus', 'payments'].map(c => store.listen(c, (rows, err) => {
+    if (err) { toast(err.code === 'permission-denied' ? 'This account is not the admin. Access denied.' : 'Could not load data: ' + err.message); return; }
+    S.live[c] = rows || []; refresh();
+  }));
+});
 </script>
 </body>
 </html>

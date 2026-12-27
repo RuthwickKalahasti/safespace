@@ -24,11 +24,12 @@ style.textContent = `
 .mv-scrolled{box-shadow:0 6px 24px rgba(44,51,51,.08)}
 .brand-dot,.brand .dot{animation:mv-breathe 6s ease-in-out infinite}
 @keyframes mv-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
-.hero{position:relative}
+.hero{position:relative;overflow:clip}
 .hero::before{content:'';position:absolute;inset:-60px -10% auto;height:520px;z-index:-1;pointer-events:none;opacity:.7;
   background:radial-gradient(40% 50% at 20% 30%,color-mix(in srgb,var(--sage) 16%,transparent),transparent 70%),
              radial-gradient(35% 45% at 80% 40%,color-mix(in srgb,#E8C9A8 22%,transparent),transparent 70%);
   animation:mv-aura 18s ease-in-out infinite alternate}
+@media(max-width:820px){.hero::before{inset-inline:0}}
 @keyframes mv-aura{to{transform:translate3d(3%,4%,0) scale(1.06)}}
 .blob{transition:translate 1.2s ${EASE}}
 .mv-orb{position:absolute;border-radius:50%;pointer-events:none;background:color-mix(in srgb,var(--sage) 30%,transparent);animation:mv-rise linear infinite}
