@@ -61,3 +61,7 @@ assert.equal(validPaymentReference('bank','BANKONLY','virtual'),false);
 assert.equal(validPaymentReference('cash','CASH','virtual'),false);
 assert.equal(validPaymentReference('cash','CASH','inperson'),true);
 console.log('PASS method-specific payment references');
+
+// Pure server-policy checks run even without the Firebase emulator.
+const {execFileSync}=await import('node:child_process');
+execFileSync(process.execPath,[resolve(root,'tests/backend.cjs')],{stdio:'inherit'});

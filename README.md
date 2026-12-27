@@ -43,3 +43,7 @@ Server-side abuse prevention and App Check; verified customer identity; payment 
 - New submissions require the 12-digit UPI RRN (not an app-specific ID), or a bank reference using 6–100 letters/digits/hyphens with at least one digit. Cash is in-person only. These checks are enforced in both client and Firestore creation rules, and do not verify actual receipt of funds.
 - Existing payment records are untouched and remain visible. Submitted bookings retain the submitted amount and method locally and hide payment-changing controls. New submissions stay pending manual review.
 - Production deployment must preserve the real Firebase configuration and admin UID. The sanitized repository includes demo configuration and demo rules; do not overwrite production config or rules with those files. Apply only the reference-validation clause to the existing production rules before deploying hosting and rules.
+
+### v1.3 — server-mediated public submissions (development candidate)
+
+Do **not** deploy this branch over the live site until the rollout checklist in [V1.3_ROLLOUT.md](V1.3_ROLLOUT.md) is complete. It requires a Functions deployment, App Check configuration, a Secret Manager secret, and coordinated Hosting/rules deployment. Public writes now go through `publicSubmit`; existing admin actions remain protected by the configured admin UID. Demo mode remains local and synthetic. OTP, real payment settlement, reservation expiry, refunds, reminders and retention workflows are subsequent releases.

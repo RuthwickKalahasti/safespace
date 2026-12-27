@@ -4,23 +4,24 @@
 export async function createStore(cfg) {
   const fb = cfg.firebase || {};
   if (fb.apiKey && !fb.apiKey.startsWith('YOUR')) {
-    try { return withAdminSession(await firebaseStore(fb, cfg.appCheckSiteKey, cfg.slots)); }
+    try { return withAdminSession(await firebaseStore(fb, cfg.appCheckSiteKey, cfg.slots, cfg.appCheckProvider)); }
     catch (e) { console.error('Firebase init failed', e.code || e.name); return unavailableStore(); }
   }
   return cfg.demoMode === true ? withAdminSession(localStore()) : unavailableStore();
 }
 
-async function firebaseStore(fbConfig, appCheckKey, slots = []) {
+async function firebaseStore(fbConfig, appCheckKey, slots = [], appCheckProvider = 'enterprise') {
   const V = '10.12.2', base = `https://www.gstatic.com/firebasejs/${V}/`;
   const [appMod, fs, au] = await Promise.all([
     import(base + 'firebase-app.js'), import(base + 'firebase-firestore.js'), import(base + 'firebase-auth.js')
   ]);
   const app = appMod.initializeApp(fbConfig);
-  // App Check (reCAPTCHA v3): proves requests come from this website, not a script. Needs CONFIG.appCheckSiteKey.
-  if (appCheckKey) {
-    try { const ac = await import(base + 'firebase-app-check.js'); ac.initializeAppCheck(app, { provider: new ac.ReCaptchaV3Provider(appCheckKey), isTokenAutoRefreshEnabled: true }); }
-    catch (e) { console.warn('App Check could not start', e); }
-  }
+  // No insecure fallback: every live public write must use the callable with App Check.
+  if (!appCheckKey) throw new Error('App Check site key required for v1.3');
+  const [ac, fn] = await Promise.all([import(base+'firebase-app-check.js'),import(base+'firebase-functions.js')]);
+  const Provider=appCheckProvider==='v3'?ac.ReCaptchaV3Provider:ac.ReCaptchaEnterpriseProvider;
+  ac.initializeAppCheck(app,{provider:new Provider(appCheckKey),isTokenAutoRefreshEnabled:true});
+  const submitPublic=fn.httpsCallable(fn.getFunctions(app,'asia-south1'),'publicSubmit',{timeout:35000});
   const db = fs.getFirestore(app);
   const auth = au.getAuth(app);
   await au.setPersistence(auth, au.browserSessionPersistence);
@@ -28,6 +29,7 @@ async function firebaseStore(fbConfig, appCheckKey, slots = []) {
   const rows = snap => snap.docs.map(d => ({ id: d.id, ...d.data() }));
   return {
     live: true, available: true,
+    async submit(action,payload) { const result=await submitPublic({action,payload}); if(result.data?.ok!==true)throw new Error('Submission not acknowledged'); },
     async batch(ops) {
       const locks = ops.filter(o => o[0] === 'create' && o[1] === 'slotLocks');
       if (locks.length) {
@@ -117,7 +119,7 @@ function localStore() {
 
 function unavailableStore() {
   const fail = async () => { throw new Error('Service unavailable'); };
-  return { live:false, available:false, batch:fail, get:fail, where:fail, signIn:fail, signOut:fail,
+  return { live:false, available:false, batch:fail, submit:fail, get:fail, where:fail, signIn:fail, signOut:fail,
     listen(c,cb){ queueMicrotask(()=>cb([],new Error('Service unavailable'))); return ()=>{}; },
     onAuth(cb){ cb(null); return ()=>{}; } };
 }
@@ -165,6 +167,7 @@ function withAdminSession(raw) {
   window.addEventListener('safespace-quick-exit',()=>{void lock();});
   setInterval(check,1000);
   return {...raw,
+    submit: raw.live ? raw.submit : (action,payload,demoOps)=>raw.batch(demoOps),
     async signIn(e,p){locked=false;write();lastWrite=Date.now();try{return await raw.signIn(e,p);}catch(err){clear();throw err;}},
     signOut:()=>lock(),
     onAuth(cb){subs.add(cb);if(ready)cb(user);return ()=>subs.delete(cb);}

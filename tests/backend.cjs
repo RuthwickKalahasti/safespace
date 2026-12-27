@@ -1,0 +1,52 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {submit,network,contactHash,LIMITS}=require('../functions/policy.cjs');
+// Serialized in-memory transaction double: exercises policy and atomicity shape, not Firestore concurrency.
+function memory(){const data=new Map();let pending=Promise.resolve();const r=path=>({path,collection:c=>({doc:id=>r(path+'/'+c+'/'+id)})});return {data,collection:c=>({doc:id=>r(c+'/'+id)}),runTransaction:fn=>{const job=pending.then(async()=>{const next=new Map(data);await fn({get:async ref=>({exists:next.has(ref.path),data:()=>next.get(ref.path)}),set:(ref,val)=>next.set(ref.path,val),create:(ref,val)=>{if(next.has(ref.path)){const e=new Error('exists');e.code=6;throw e;}next.set(ref.path,val);},update:(ref,val)=>{assert(next.has(ref.path));next.set(ref.path,{...next.get(ref.path),...val});}});data.clear();for(const [k,v] of next)data.set(k,v);});pending=job.catch(()=>{});return job;}};}
+const now=Date.parse('2026-12-27T05:00:00Z'),ctx={now,appVerified:true,secret:'synthetic-test-only-rate-secret-32chars',ip:'192.0.2.1'};
+const id=c=>'SB-'+c.repeat(26),vc='SS-'+'A'.repeat(26),consent={adult:true,version:'2026-12-26'};
+const booking=(c='A',over={})=>({id:id(c),name:'Synthetic',contact:'test@example.invalid',meeting:'virtual',mode:'Voice Call',language:'English',minutes:30,sessionName:'Session',date:'2026-12-28',time:'10:00 AM',topic:'General Life',note:'Synthetic only',location:'',consent,riskFlag:false,...over});
+const vent={id:vc,nickname:'Visitor',language:'English',mood:'Other',message:'Synthetic only',wantsReply:false,contact:'',consent,riskFlag:false};
+const pay=(c='A',over={})=>({bookingId:id(c),method:'upi',utr:'123456789012',promo:'',...over});
+const feedback=(c='A')=>({id:c.repeat(12),score:5,text:'Synthetic',publicationConsent:false});
+async function run(db=memory(),get=(key)=>db.data.get(key),seed=(key,value)=>db.data.set(key,value)){
+ let n=0;const pass=(name)=>{console.log('PASS backend '+name);n++;};
+ const send=(action,payload,over={})=>submit(db,{action,payload},{...ctx,...over});
+ const deny=async(name,action,payload,code,over={})=>{await assert.rejects(send(action,payload,over),e=>e.code===code);pass(name);};
+ const ok=async(name,action,payload,over={})=>{assert.deepEqual(await send(action,payload,over),{ok:true});pass(name);};
+ await deny('missing App Check','booking',booking(),'unauthenticated',{appVerified:false});
+ await deny('secret required','booking',booking(),'unavailable',{secret:''});
+ await deny('reject client-controlled amount','booking',booking('A',{amount:1}),'invalid-argument');
+ await deny('reject false consent','booking',booking('A',{consent:{...consent,adult:false}}),'invalid-argument');
+ await ok('atomic reservation','booking',booking('A',{minutes:120}));
+ assert.equal((await get('bookings/'+id('A'))).amount,2000);assert.equal((await get('slotLocks/2026-12-28_1000AM')).minutes,120);assert.equal((await get('bookingStatus/'+id('A'))).contactHash,contactHash(id('A'),'test@example.invalid'));pass('server amount, hash and related documents');
+ await deny('network quota despite valid app','booking',booking('B'),'resource-exhausted');
+ await deny('overlap on other network','booking',booking('B',{time:'11:30 AM'}),'already-exists',{ip:'192.0.2.2'});
+ await deny('invalid calendar date','booking',booking('B',{date:'2027-02-30'}),'invalid-argument',{ip:'192.0.2.2'});
+ await deny('past slot','booking',booking('B',{date:'2026-12-26'}),'failed-precondition',{ip:'192.0.2.2'});
+ await seed('blocked/2026-12-29_ALL',{date:'2026-12-29',time:'ALL'});
+ await deny('blocked day','booking',booking('B',{date:'2026-12-29'}),'already-exists',{ip:'192.0.2.3'});
+ await ok('cash-capable booking','booking',booking('C',{meeting:'inperson',mode:'In Person',location:'Synthetic',time:'2:00 PM'}),{ip:'192.0.2.3'});
+ await deny('reject underpayment parameter','payment',pay('A',{amountPaid:1}),'invalid-argument');
+ await deny('invalid UPI','payment',pay('A',{utr:'INVALID'}),'invalid-argument');
+ await deny('cash for virtual','payment',pay('A',{method:'cash',utr:'CASH'}),'invalid-argument');
+ await ok('payment stays pending; correct discount','payment',pay('A',{promo:'FIRST100'}));
+ assert.equal((await get('payments/'+id('A')+'_PAY')).amountPaid,1900);assert.equal((await get('bookingStatus/'+id('A'))).status,'pending');pass('payment not automatically confirmed');
+ await deny('duplicate payment','payment',pay('A'),'failed-precondition');
+ await deny('reference quota across networks','payment',pay('A'),'resource-exhausted',{ip:'192.0.2.4'});
+ await ok('cash marker','payment',pay('C',{method:'cash',utr:'CASH'}));
+ await ok('private vent and thread','vent',vent);
+ await deny('visitor cannot impersonate listener','reply',{id:vc,messageId:'A'.repeat(12),text:'Synthetic',from:'listener'},'invalid-argument');
+ await ok('visitor reply','reply',{id:vc,messageId:'A'.repeat(12),text:'Synthetic'});
+ assert.equal((await get('threads/'+vc+'/messages/'+'A'.repeat(12))).from,'visitor');pass('reply role fixed by server');
+ await deny('wrong reschedule contact','reschedule',{id:id('A'),messageId:'B'.repeat(12),text:'Tomorrow',contact:'wrong@example.invalid'},'failed-precondition');
+ await ok('reschedule with verified contact','reschedule',{id:id('A'),messageId:'B'.repeat(12),text:'Tomorrow',contact:'test@example.invalid'});
+ assert.equal((await get('bookingStatus/'+id('A'))).rescheduleRequest,true);pass('reschedule updates status and thread');
+ await ok('anonymous feedback','feedback',feedback());
+ await deny('invalid feedback score','feedback',{...feedback('B'),score:6},'invalid-argument');
+ assert.equal(network('::ffff:192.0.2.1'),'192.0.2.1');assert.equal(network('2001:db8::2'),'2001:db8:0:0::/64');assert.equal(network('not an ip'),'unknown');pass('network normalization');
+ await ok('hour window resets','booking',booking('D',{date:'2026-12-30'}),{now:now+3600000});
+ console.log('TOTAL '+n+' backend policy checks passed');return n;
+}
+if(require.main===module)run().then(async()=>{const db=memory(),base={...ctx};const first=await Promise.allSettled(Array.from({length:6},(_,i)=>submit(db,{action:'feedback',payload:feedback(String.fromCharCode(65+i))},base)));assert.equal(first.filter(x=>x.status==='fulfilled').length,LIMITS.feedback[0]);assert.equal(first.filter(x=>x.reason?.code==='resource-exhausted').length,1);assert([...db.data].filter(([k])=>k.startsWith('_publicRateLimits/')).every(([k,v])=>/^[a-f0-9]{64}$/.test(k.split('/')[1])&&v.expiresAt instanceof Date&&!JSON.stringify(v).includes(base.ip)));console.log('PASS backend quota serialization and pseudonymous counter storage');const globalKey=require('node:crypto').createHmac('sha256',base.secret).update('feedback|global').digest('hex');db.data.set('_publicRateLimits/'+globalKey,{hour:Math.floor(base.now/3600000),count:LIMITS.feedback[1]});await assert.rejects(submit(db,{action:'feedback',payload:feedback('Z')},{...base,ip:'198.51.100.3'}),e=>e.code==='resource-exhausted');console.log('PASS backend global cap across networks');}).catch(e=>{console.error(e);process.exit(1);});
+module.exports={run};

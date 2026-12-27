@@ -1,71 +1,51 @@
-const fs=require('fs'), assert=require('assert/strict');
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {spawnSync}=require('node:child_process');
 const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
-const {doc,collection,getDoc,getDocs,setDoc,updateDoc,writeBatch,query,where}=require('firebase/firestore');
-const rules=fs.readFileSync(process.argv[2] || require('path').join(__dirname,'../firestore.rules'),'utf8');
-const projectId='demo-aki-staging';
+const {doc,collection,getDoc,getDocs,setDoc,updateDoc,runTransaction,writeBatch,query,where}=require('firebase/firestore');
+const {run}=require('./backend.cjs');
+const root=path.join(__dirname,'..');
+const rules=fs.readFileSync(process.argv[2]||path.join(root,'firestore.rules'),'utf8');
+// Keep the released baseline coverage runnable, then test new production-candidate rules.
+const old=spawnSync(process.execPath,[path.join(__dirname,'legacy-firestore.cjs'),path.join(__dirname,'v1.2.2.rules')],{stdio:'inherit'});if(old.status!==0)process.exit(1);
 (async()=>{
-const env=await initializeTestEnvironment({projectId,firestore:{host:'127.0.0.1',port:8080,rules}});
-let n=0;const success=async(label,p)=>{await assertSucceeds(p);console.log('PASS '+label);n++};
-const denied=async(label,p)=>{await assertFails(p);console.log('PASS rejected '+label);n++};
-const v=env.unauthenticatedContext().firestore(), other=env.authenticatedContext('unrelated').firestore(), admin=env.authenticatedContext(rules.match(/request.auth.uid == '([^']+)'/)[1]).firestore();
-const now=()=>Date.now();const id='SB-'+'A'.repeat(26), dt='2027-01-02',tm='10:00 AM',lk=dt+'_1000AM';
-const make=(id,dt,tm,minutes=30,over={})=>({id,name:'Test Visitor',contact:'test@example.invalid',contactType:'email',meeting:'virtual',mode:'Voice Call',language:'English',minutes,sessionName:'Test',amount:minutes*500/30,date:dt,time:tm,topic:'General Life',note:'Synthetic',location:'',status:'new',createdAt:now(),consent:{adult:true,version:'2026-12-26',at:now()},riskFlag:false,...over});
-const st=b=>({status:'new',date:b.date,time:b.time,minutes:b.minutes,mode:b.mode,meeting:b.meeting,language:b.language,amount:b.amount,contactHash:'a'.repeat(64),createdAt:now()});
-const book=(b)=>{const batch=writeBatch(v), key=b.date+'_'+b.time.replace(/[: ]/g,'');batch.set(doc(v,'slotLocks',key),{date:b.date,time:b.time,minutes:b.minutes});batch.set(doc(v,'reservationProof',key),{bookingId:b.id});batch.set(doc(v,'bookings',b.id),b);batch.set(doc(v,'bookingStatus',b.id),st(b));batch.set(doc(v,'threads',b.id),{type:'booking',createdAt:now()});return batch.commit();};
-try{
-await env.clearFirestore();
-await success('atomic booking',book(make(id,dt,tm)));
-await success('public status get',getDoc(doc(v,'bookingStatus',id)));
-await denied('booking private read',getDoc(doc(v,'bookings',id)));
-await denied('status listing',getDocs(collection(v,'bookingStatus')));
-await denied('unrelated authenticated private read',getDoc(doc(other,'bookings',id)));
-await success('admin private read',getDoc(doc(admin,'bookings',id)));
-await denied('visitor marks test booking',updateDoc(doc(v,'bookings',id),{testBooking:true}));
-await denied('other user marks test booking',updateDoc(doc(other,'bookings',id),{testBooking:true}));
-await success('admin marks test booking privately',updateDoc(doc(admin,'bookings',id),{testBooking:true}));
-assert.equal((await getDoc(doc(v,'bookingStatus',id))).data().testBooking,undefined);
-await success('admin restores report inclusion',updateDoc(doc(admin,'bookings',id),{testBooking:false}));
-await denied('short legacy status access',getDoc(doc(v,'bookingStatus','SB-123456')));
-await denied('public lock without proof',setDoc(doc(v,'slotLocks',dt+'_1130AM'),{date:dt,time:'11:30 AM',minutes:30}));
-await denied('duplicate booking slot',book(make('SB-'+'B'.repeat(26),dt,tm)));
-await success('120-minute booking on open date',book(make('SB-'+'E'.repeat(26),'2027-01-03',tm,120)));
-await denied('direct overlapping booking bypassing UI',book(make('SB-'+'F'.repeat(26),'2027-01-03','11:30 AM',30)));
-await success('non-overlapping same day booking',book(make('SB-'+'G'.repeat(26),'2027-01-03','2:00 PM',30)));
-await success('admin blocks day',setDoc(doc(admin,'blocked','2027-01-04_ALL'),{date:'2027-01-04',time:'ALL'}));
-await denied('booking on blocked day',book(make('SB-'+'H'.repeat(26),'2027-01-04',tm)));
-
-await denied('wrong amount',book(make('SB-'+'C'.repeat(26),dt,'11:30 AM',30,{amount:1})));
-await denied('false consent',book(make('SB-'+'D'.repeat(26),dt,'11:30 AM',30,{consent:{adult:false,version:'2026-12-26',at:now()}})));
-await denied('public direct confirmation',updateDoc(doc(v,'bookingStatus',id),{status:'confirmed',updatedAt:now()}));
-const pay={bookingId:id,method:'upi',utr:'123456789012',amountPaid:500,promo:'',createdAt:now()};
-const payment=(p)=>{const b=writeBatch(v);b.set(doc(v,'payments',p.bookingId+'_PAY'),p);b.update(doc(v,'bookingStatus',p.bookingId),{status:'pending',updatedAt:now()});return b.commit()};
-await denied('underpayment',payment({...pay,amountPaid:1}));
-await denied('UPI letters-only reference',payment({...pay,utr:'ABCDEFGHIJKL'}));
-await denied('UPI too short',payment({...pay,utr:'123456'}));
-await denied('UPI too long',payment({...pay,utr:'1234567890123'}));
-await denied('bank letters-only reference',payment({...pay,method:'bank',utr:'INVALIDBANK'}));
-await denied('cash on virtual booking',payment({...pay,method:'cash',utr:'CASH'}));
-await success('atomic payment pending',payment(pay));
-const bankID='SB-'+'G'.repeat(26);
-await denied('bank reference punctuation',payment({...pay,bookingId:bankID,method:'bank',utr:'1234<script>'}));
-await success('bank alphanumeric reference',payment({...pay,bookingId:bankID,method:'bank',utr:'TESTBANK202612270000001'}));
-const cashID='SB-'+'J'.repeat(26);
-await success('in-person booking for cash',book(make(cashID,'2027-01-05',tm,30,{meeting:'inperson'})));
-await success('cash marker for in-person booking',payment({...pay,bookingId:cashID,method:'cash',utr:'CASH'}));
-await denied('payment private read',getDoc(doc(v,'payments',id+'_PAY')));
-await denied('payment duplicate',payment(pay));
-await success('admin confirms',updateDoc(doc(admin,'bookingStatus',id),{status:'confirmed',updatedAt:now()}));
-await success('visitor reschedule request',updateDoc(doc(v,'bookingStatus',id),{rescheduleRequest:true,updatedAt:now()}));
-await success('visitor chat',setDoc(doc(v,'threads',id,'messages','v1'),{from:'visitor',text:'Test',ts:now()}));
-await denied('impersonate listener',setDoc(doc(v,'threads',id,'messages','v2'),{from:'listener',text:'Test',ts:now()}));
-await success('listener reply',setDoc(doc(admin,'threads',id,'messages','a1'),{from:'listener',text:'Test',ts:now()}));
-await denied('visitor deletes chat',require('firebase/firestore').deleteDoc(doc(v,'threads',id,'messages','a1')));
-await success('private feedback',setDoc(doc(v,'feedback','fb'),{score:5,text:'Synthetic',createdAt:now(),publicationConsent:false}));
-await denied('admin publishes no consent',setDoc(doc(admin,'testimonials','fb'),{text:'Synthetic',publicationConsent:true}));
-await success('feedback consenting to publication',setDoc(doc(v,'feedback','fb2'),{score:5,text:'Synthetic',createdAt:now(),publicationConsent:true}));
-await success('admin publishes consented feedback',setDoc(doc(admin,'testimonials','fb2'),{text:'Synthetic',publicationConsent:true}));
-await success('public consented testimonial query',getDocs(query(collection(v,'testimonials'),where('publicationConsent','==',true))));
-await denied('public unfiltered testimonials',getDocs(collection(v,'testimonials')));
-console.log('TOTAL '+n+' rules checks passed');
-}finally{await env.cleanup()}
-})().catch(e=>{console.error(e.message);process.exit(1)});
+ const env=await initializeTestEnvironment({projectId:'demo-aki-staging',firestore:{host:'127.0.0.1',port:8080,rules}});
+ try{
+  await env.clearFirestore();
+  const visitor=env.unauthenticatedContext().firestore(),other=env.authenticatedContext('other').firestore(),admin=env.authenticatedContext(rules.match(/request.auth.uid == '([^']+)'/)[1]).firestore();
+  // Adapt rules-disabled emulator SDK transactions to Admin SDK API. Emulate create preconditions by reading first.
+  await env.withSecurityRulesDisabled(async context=>{
+   const db=context.firestore(),r=p=>({path:p,collection:c=>({doc:id=>r(p+'/'+c+'/'+id)})});
+   const adapter={collection:c=>({doc:id=>r(c+'/'+id)}),runTransaction:fn=>runTransaction(db,async real=>{
+    const ops=[],ref=p=>doc(db,p.path);await fn({get:async p=>{const s=await real.get(ref(p));return {exists:s.exists(),data:()=>s.data()};},set:(p,v)=>ops.push(['set',p,v]),create:(p,v)=>ops.push(['create',p,v]),update:(p,v)=>ops.push(['update',p,v])});
+    for(const [op,p] of ops)if(op==='create'&&(await real.get(ref(p))).exists()){const e=new Error('exists');e.code=6;throw e;}
+    for(const [op,p,v] of ops)if(op==='update')real.update(ref(p),v);else real.set(ref(p),v);
+   })};
+   await run(adapter,async key=>(await getDoc(doc(db,key))).data(),(key,value)=>setDoc(doc(db,key),value));
+  });
+  let n=0;const allow=async(label,p)=>{await assertSucceeds(p);console.log('PASS rules '+label);n++;};const deny=async(label,p)=>{await assertFails(p);console.log('PASS rules rejected '+label);n++;};
+  const id='SB-'+'A'.repeat(26),otherId='SB-'+'Z'.repeat(26),vent='SS-'+'A'.repeat(26),newVent='SS-'+'B'.repeat(26),msg={from:'visitor',text:'Synthetic',ts:Date.now()};
+  for(const [c,key] of [['bookings',otherId],['bookingStatus',otherId],['payments',otherId+'_PAY'],['vents',newVent],['slotLocks','2026-12-31_1000AM'],['reservationProof','2026-12-31_1000AM'],['threads',otherId],['feedback','ZZZZZZZZZZZZ'],['_publicRateLimits','guess']]){
+    await deny('anonymous create '+c,setDoc(doc(visitor,c,key),{test:true}));await deny('non-admin create '+c,setDoc(doc(other,c,key),{test:true}));
+  }
+  // Complete legacy-shaped batch also cannot bypass gateway.
+  const batch=writeBatch(visitor);batch.set(doc(visitor,'slotLocks','2026-12-31_1000AM'),{date:'2026-12-31',time:'10:00 AM',minutes:30});batch.set(doc(visitor,'bookings',otherId),{id:otherId});batch.set(doc(visitor,'bookingStatus',otherId),{status:'new'});await deny('direct booking batch',batch.commit());
+  await deny('direct visitor reply',setDoc(doc(visitor,'threads',vent,'messages','B'.repeat(12)),msg));
+  await deny('other user impersonates listener',setDoc(doc(other,'threads',vent,'messages','B'.repeat(12)),{...msg,from:'listener'}));
+  await allow('listener reply',setDoc(doc(admin,'threads',vent,'messages','B'.repeat(12)),{...msg,from:'listener'}));
+  await deny('customer confirms payment',updateDoc(doc(visitor,'bookingStatus',id),{status:'confirmed'}));
+  await deny('customer direct reschedule',updateDoc(doc(visitor,'bookingStatus',id),{rescheduleRequest:true,updatedAt:Date.now()}));
+  await allow('admin confirmation',updateDoc(doc(admin,'bookingStatus',id),{status:'confirmed'}));
+  await allow('public booking status by bearer',getDoc(doc(visitor,'bookingStatus',id)));
+  await deny('private booking',getDoc(doc(visitor,'bookings',id)));
+  await deny('private payment',getDoc(doc(visitor,'payments',id+'_PAY')));
+  await deny('status enumeration',getDocs(collection(visitor,'bookingStatus')));
+  await deny('thread enumeration',getDocs(collection(visitor,'threads')));
+  await allow('visitor conversation by bearer',getDocs(collection(visitor,'threads',vent,'messages')));
+  await deny('private counters even for admin',getDocs(collection(admin,'_publicRateLimits')));
+  await allow('admin blocks slot',setDoc(doc(admin,'blocked','2026-12-31_ALL'),{date:'2026-12-31',time:'ALL'}));
+  await allow('admin reads bookings',getDocs(collection(admin,'bookings')));
+  await deny('unconsented testimonial',setDoc(doc(admin,'testimonials','AAAAAAAAAAAA'),{publicationConsent:true}));
+  console.log('TOTAL '+n+' hardened rules checks passed');
+ }finally{await env.cleanup();}
+})().catch(e=>{console.error(e);process.exit(1);});
