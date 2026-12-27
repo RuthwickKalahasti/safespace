@@ -4,10 +4,10 @@
 export async function createStore(cfg) {
   const fb = cfg.firebase || {};
   if (fb.apiKey && !fb.apiKey.startsWith('YOUR')) {
-    try { return await firebaseStore(fb, cfg.appCheckSiteKey, cfg.slots); }
+    try { return withAdminSession(await firebaseStore(fb, cfg.appCheckSiteKey, cfg.slots)); }
     catch (e) { console.error('Firebase init failed', e.code || e.name); return unavailableStore(); }
   }
-  return cfg.demoMode === true ? localStore() : unavailableStore();
+  return cfg.demoMode === true ? withAdminSession(localStore()) : unavailableStore();
 }
 
 async function firebaseStore(fbConfig, appCheckKey, slots = []) {
@@ -120,4 +120,53 @@ function unavailableStore() {
   return { live:false, available:false, batch:fail, get:fail, where:fail, signIn:fail, signOut:fail,
     listen(c,cb){ queueMicrotask(()=>cb([],new Error('Service unavailable'))); return ()=>{}; },
     onAuth(cb){ cb(null); return ()=>{}; } };
+}
+
+// The browser lock is a convenience layer, not a replacement for backend authorization.
+// Format checks only: they do not prove that any money was received.
+export function validPaymentReference(method, value, meeting) {
+  const ref=String(value??'').trim();
+  if(method==='cash')return meeting==='inperson' && ref==='CASH';
+  if(method==='upi')return /^[0-9]{12}$/.test(ref);
+  if(method==='bank')return /^[A-Za-z0-9-]{6,100}$/.test(ref) && /[0-9]/.test(ref);
+  return false;
+}
+export const ADMIN_IDLE_MS = 15 * 60 * 1000;
+export const paymentRefKey = p => (!p || p.method === 'cash') ? '' : String(p.utr || '').normalize('NFKC').replace(/\s+/g,'').toUpperCase();
+function withAdminSession(raw) {
+  if (typeof window === 'undefined') return raw;
+  const key='ss_admin_last_activity', subs=new Set();
+  let user=null, ready=false, locked=false, lastWrite=0;
+  const stamp=()=>{ try { return Number(sessionStorage.getItem(key)||0); } catch { return 0; } };
+  const write=()=>{ try { sessionStorage.setItem(key,String(Date.now())); } catch {} };
+  const clear=()=>{ try { sessionStorage.removeItem(key); } catch {} };
+  const notify=u=>{ user=u; ready=true; for(const cb of subs)cb(u); };
+  function lock(expired=false) {
+    locked=true; clear(); notify(null);
+    if(expired)window.dispatchEvent(new Event('safespace-session-expired'));
+    return raw.signOut().catch(()=>{}); // local view locks even if sign-out networking fails
+  }
+  const stale=()=>{ const t=stamp(); return !t || t>Date.now()+5000 || Date.now()-t>=ADMIN_IDLE_MS; };
+  raw.onAuth(u=>{
+    if(!u){ clear(); notify(null); return; }
+    if(locked || stale()){ void lock(true); return; }
+    notify(u);
+  });
+  const check=()=>{ if(user && stale())void lock(true); };
+  const activity=()=>{
+    if(!user)return;
+    if(stale()){void lock(true);return;}
+    if(Date.now()-lastWrite>=5000){write();lastWrite=Date.now();}
+  };
+  for(const event of ['pointerdown','keydown','touchstart','scroll'])window.addEventListener(event,activity,{passive:true});
+  window.addEventListener('focus',check);
+  document.addEventListener('visibilitychange',check);
+  window.addEventListener('pageshow',check);
+  window.addEventListener('safespace-quick-exit',()=>{void lock();});
+  setInterval(check,1000);
+  return {...raw,
+    async signIn(e,p){locked=false;write();lastWrite=Date.now();try{return await raw.signIn(e,p);}catch(err){clear();throw err;}},
+    signOut:()=>lock(),
+    onAuth(cb){subs.add(cb);if(ready)cb(user);return ()=>subs.delete(cb);}
+  };
 }

@@ -28,6 +28,7 @@
       <a href="#about" data-i18n="nav.about">About & FAQ</a>
       <a href="#check" data-i18n="nav.check">Check Booking</a>
       <a href="#crisis" class="crisis-link" data-i18n="nav.crisis">Crisis Help</a>
+      <a href="#admin" class="listener-link">Listener Login</a>
     </nav>
     <div class="nav-tools">
       <label class="sr" for="langSelect">Language</label>
@@ -207,7 +208,7 @@
     <h1 data-i18n="pay.title">Payment</h1>
     <div class="card sum-card" id="paySummary"></div>
 
-    <div class="card pad">
+    <div class="card pad" id="promoCard">
       <div class="promo">
         <label class="sr" for="promoInput">Promo code</label>
         <input id="promoInput" placeholder="Promo code (e.g. FIRST100)" maxlength="20">
@@ -223,12 +224,12 @@
     </div>
 
     <div class="card pad-lg" data-paypanel="upi">
-      <div class="upi">
+      <div class="upi" id="upiLayout">
         <div class="qr" id="qrBox"></div>
         <div class="copy-list">
-          <p class="muted small">Pay with PhonePe, GPay, Paytm or any UPI app.</p>
+          <h2 class="h3 pay-method-title">Pay using UPI</h2><p class="muted small">Pay with PhonePe, GPay, Paytm or any UPI app.</p>
           <div class="copy-row"><span>UPI ID</span><b id="cpUpi"></b><button class="btn btn-ghost btn-sm" data-copy-from="cpUpi" type="button">Copy</button></div>
-          <div class="copy-row"><span>Mobile</span><b id="cpMobile"></b><button class="btn btn-ghost btn-sm" data-copy-from="cpMobile" type="button">Copy</button></div>
+          <div class="copy-row" id="upiMobileRow"><span>Mobile</span><b id="cpMobile"></b><button class="btn btn-ghost btn-sm" data-copy-from="cpMobile" type="button">Copy</button></div>
           <a class="btn btn-outline btn-sm mobile-only" id="upiLink" href="#">Open UPI app</a>
         </div>
       </div>
@@ -246,18 +247,18 @@
     </div>
 
     <div class="card pad-lg" id="verifyCard">
-      <h2 class="h3">Transaction verification</h2>
-      <label class="field" id="utrWrap"><span>UTR / Transaction ID</span><input id="utrInput" maxlength="100" placeholder="12-digit UTR or transaction ID" autocomplete="off"></label>
+      <h2 class="h3">Submit payment details</h2><p class="muted small" id="payVerifyHint">Your booking remains pending until the listener checks the actual payment.</p>
+      <label class="field" id="utrWrap"><span id="utrLabel">UPI reference (RRN)</span><input id="utrInput" maxlength="100" placeholder="12-digit UPI reference" autocomplete="off" aria-describedby="utrHelp utrError"><small id="utrHelp" class="muted">Use the 12-digit bank reference shown in your payment receipt.</small><small id="utrError" role="alert" hidden></small></label>
       <label class="drop" id="dropZone">
         <input type="file" id="shotInput" accept="image/*" hidden>
         <span id="dropText">Optional: drop or tap to add a payment screenshot</span>
         <img id="shotPreview" alt="Payment screenshot preview" hidden>
       </label>
-      <button class="btn btn-primary btn-block" id="payConfirm" type="button" data-i18n="pay.confirm">Confirm Payment</button>
+      <button class="btn btn-primary btn-block" id="payConfirm" type="button" data-i18n="pay.confirm">Submit Payment for Verification</button>
     </div>
     <div class="card pad-lg done" id="payDone" hidden>
       <div class="done-icon">✅</div>
-      <h2>Submitted for verification — you will receive confirmation shortly.</h2>
+      <h2 id="payDoneTitle">Submitted for verification</h2><p class="muted" id="payDoneNote">Your session is not confirmed until the listener verifies payment.</p>
       <p class="muted">Booking ID <b id="payDoneId"></b>. Check status any time under <a href="#check">Check Booking</a>.</p>
     </div>
 
@@ -282,23 +283,28 @@
   </div>
   <div id="adminApp" hidden>
     <div class="admin-head">
-      <h1 class="h2">Listener Inbox</h1>
+      <div><h1 class="h2">Listener Dashboard</h1><p class="muted small" style="margin:0">Private admin workspace · auto-locks after 15 minutes of inactivity</p></div>
       <span class="live" id="liveBadge"><i></i>Connecting…</span>
       <div class="admin-actions">
         <a class="btn btn-outline btn-sm" href="admin-payouts.html">Payouts, income &amp; backups</a>
+        <button class="btn btn-danger btn-sm" id="adminQuickExit" data-quick-exit type="button">Quick exit</button>
         <button class="btn btn-ghost btn-sm" id="adminOut" type="button">Sign out</button>
       </div>
     </div>
     <div class="admin-grid">
       <aside class="card admin-side">
         <div class="tabs small-tabs" id="adminTabs">
-          <button data-atab="vents" aria-selected="true">Anonymous Messages <i id="cntVents"></i></button>
+          <button data-atab="overview" aria-selected="true">Overview</button>
+          <button data-atab="vents" aria-selected="false">Listener Inbox <i id="cntVents"></i></button>
           <button data-atab="bookings" aria-selected="false">Bookings <i id="cntBookings"></i></button>
+          <button data-atab="payments" aria-selected="false">Payment review <i id="cntPayments"></i></button>
           <button data-atab="slots" aria-selected="false">Manage Slots</button>
           <button data-atab="feedback" aria-selected="false">Feedback</button>
         </div>
         <div class="pills small-pills" id="adminFilter"></div>
+        <label class="admin-search" id="adminSearchWrap" hidden><span class="sr">Search bookings</span><input type="search" id="adminSearch" placeholder="Search name, booking ID or UTR"></label>
         <ul class="inbox" id="inbox"></ul>
+        <a class="btn btn-ghost btn-block" href="#home">Customer website</a>
       </aside>
       <section class="card admin-main" id="adminMain"><p class="muted center pad-lg">Select a message or booking.</p></section>
     </div>

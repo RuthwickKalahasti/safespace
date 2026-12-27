@@ -35,3 +35,29 @@ const key=await sub.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:b64(enc.salt),i
 assert.deepEqual(JSON.parse(Buffer.from(await sub.decrypt({name:'AES-GCM',iv:b64(enc.iv)},key,b64(enc.data))).toString()),backup);
 const bad=b64(enc.data);bad[0]^=1;await assert.rejects(sub.decrypt({name:'AES-GCM',iv:b64(enc.iv)},key,bad));
 console.log('PASS: backup encryption round trip and tamper rejection');
+
+const {paymentRefKey, ADMIN_IDLE_MS}=await import('data:text/javascript;base64,'+Buffer.from(storeCode).toString('base64'));
+assert.equal(paymentRefKey({method:'upi',utr:' ab 123 '}),'AB123');
+assert.equal(paymentRefKey({method:'cash',utr:'CASH'}),'');
+assert.equal(ADMIN_IDLE_MS,900000);
+console.log('PASS: payment reference normalization and inactivity policy');
+
+const adminUI=await import('data:text/javascript;base64,'+Buffer.from(await readFile(resolve(pub,'admin-ui.js'),'utf8')).toString('base64'));
+assert.equal(adminUI.shortRef('SB-'+'A'.repeat(26)),'SB-AAAAA…AAAAA');
+assert.match(adminUI.referenceHTML('<script>abc</script>'),/&lt;script&gt;/);
+assert.equal(adminUI.paymentState('rescheduled',true),'review');
+assert.equal(adminUI.canComplete('rescheduled',true),false);
+assert.equal(adminUI.isReportablePaid({status:'completed',testBooking:true}),false);
+assert.equal(adminUI.isReportablePaid({status:'confirmed'}),true);
+assert.equal(adminUI.matchesBooking({pay:{utr:'ABCD123'}},'abcd'),true);
+console.log('PASS: compact reference escaping, payment states and test reporting policy');
+
+const {validPaymentReference}=await import('data:text/javascript;base64,'+Buffer.from(storeCode).toString('base64'));
+assert.equal(validPaymentReference('upi','123456789012','virtual'),true);
+assert.equal(validPaymentReference('upi','ABCDEFGHIJKL','virtual'),false);
+assert.equal(validPaymentReference('upi','1234567890123','virtual'),false);
+assert.equal(validPaymentReference('bank','TESTBANK202612270000001','virtual'),true);
+assert.equal(validPaymentReference('bank','BANKONLY','virtual'),false);
+assert.equal(validPaymentReference('cash','CASH','virtual'),false);
+assert.equal(validPaymentReference('cash','CASH','inperson'),true);
+console.log('PASS method-specific payment references');

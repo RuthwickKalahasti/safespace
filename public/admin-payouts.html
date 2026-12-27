@@ -89,14 +89,24 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}th.num{text-align:righ
 .mbar{height:8px;border-radius:99px;background:var(--sage);opacity:.75;min-width:2px;transition:width .8s cubic-bezier(.2,.7,.2,1)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,40px);background:var(--text);color:var(--bg);padding:11px 20px;border-radius:999px;font-size:.9rem;opacity:0;pointer-events:none;transition:all .3s;z-index:50;max-width:90vw;text-align:center}
 .toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* v1.2.1 — compact table references, wrapping controls */
+.exit-btn{background:var(--danger);color:var(--surface)}
+.ref-cell{width:155px;max-width:155px;min-width:120px;overflow-wrap:anywhere}
+.ref-details{min-width:0}.ref-details summary{cursor:pointer;color:var(--sage-600);font-weight:600;overflow-wrap:anywhere}
+.ref-full{display:grid;gap:6px;margin-top:6px;min-width:0}.ref-full code{white-space:normal;overflow-wrap:anywhere;word-break:break-word;user-select:all}
+.ref-copy{font:inherit;font-size:.75rem;padding:4px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface-2);color:var(--text);justify-self:start;cursor:pointer}
+.acts{flex-wrap:wrap}.nm{overflow-wrap:anywhere;max-width:180px}.payment-state{font-size:.78rem;color:var(--muted)}
+@media(max-width:600px){.top .wrap{height:auto;min-height:62px;padding-block:8px;flex-wrap:wrap}.top-r{gap:5px}.top-r .btn{white-space:normal}.wrap{padding-inline:12px}.table-card,.chart-card,.income,.kpi{padding:12px}.tools input[type=search]{min-width:0;flex-basis:100%}.kpis{gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}.kpi b{font-size:1.35rem;overflow-wrap:anywhere}}
 </style>
 </head>
 <body>
 <header class="top"><div class="wrap">
   <a class="brand" href="index.html#home"><span class="dot"></span>SafeSpace <small>Payouts</small></a>
   <div class="top-r">
-    <a class="btn btn-ghost btn-xs" href="index.html#admin">Full admin inbox</a>
+    <a class="btn btn-ghost btn-xs" href="index.html#admin">Admin dashboard</a>
     <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch to Evening Calm">🌙</button>
+    <button class="btn btn-xs exit-btn" id="payoutQuickExit" type="button">Quick exit</button>
     <button class="btn btn-outline btn-xs" id="logoutBtn" type="button" hidden>Log out</button>
   </div>
 </div></header>
@@ -127,7 +137,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}th.num{text-align:righ
   <div class="backup-bar" id="backupBar"><span id="backupMsg">Back up your data regularly.</span><button class="btn btn-outline btn-xs" id="backupBtn" type="button">⬇ Download encrypted backup</button></div>
   <section class="kpis" aria-label="Summary">
     <div class="card kpi"><span>Total bookings</span><b id="kTotal">0</b><small id="kTotalSub"></small></div>
-    <div class="card kpi ok"><span>Confirmed revenue</span><b id="kRev">₹0</b><small>Confirmed + completed</small></div>
+    <div class="card kpi ok"><span>Recorded revenue</span><b id="kRev">₹0</b><small>Excludes test bookings</small></div>
     <div class="card kpi warn"><span>Pending verification</span><b id="kPend">₹0</b><small id="kPendSub"></small></div>
     <div class="card kpi"><span>Total hours booked</span><b id="kHours">0</b><small id="kHoursSub"></small></div>
   </section>
@@ -142,13 +152,13 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}th.num{text-align:righ
       <div class="r"><select id="fy" aria-label="Financial year"></select><button class="btn btn-ghost btn-xs" id="incCsv" type="button">⬇ Income CSV</button></div></div>
     <div class="tbl-wrap"><table class="inc-tbl"><thead><tr><th>Month</th><th class="num">Paid sessions</th><th class="num">Hours</th><th class="num">UPI</th><th class="num">Bank</th><th class="num">Cash</th><th class="num">Total (₹)</th><th style="width:22%"></th></tr></thead>
       <tbody id="incRows"></tbody><tfoot id="incFoot"></tfoot></table></div>
-    <p class="inc-note">Counts confirmed and completed sessions by session date, Indian financial year (April to March). Keep this with your UTR proofs. Ask a CA how to report it; GST registration is only needed above the turnover limit.</p>
+    <p class="inc-note">Recorded paid bookings by session date, excluding explicitly marked test bookings. Reconcile with actual receipts before relying on these reports.</p>
   </section>
 
   <section class="card table-card">
     <div class="tools">
       <input type="search" id="q" placeholder="Search booking ID, name, UTR, contact…" aria-label="Search">
-      <select id="fStatus" aria-label="Status"><option value="">All statuses</option></select>
+      <select id="fStatus" aria-label="Booking status"><option value="">All booking statuses</option></select>
       <select id="fLang" aria-label="Language"><option value="">All languages</option></select>
       <select id="fMethod" aria-label="Payment method"><option value="">All methods</option><option value="upi">UPI</option><option value="bank">Bank</option><option value="cash">Cash</option><option value="none">Not paid yet</option></select>
       <button class="btn btn-primary" id="csvBtn" type="button">⬇ Export CSV</button>
@@ -158,7 +168,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}th.num{text-align:righ
         <thead><tr>
           <th data-sort="id">Booking ID</th><th data-sort="name">Name / Alias</th><th data-sort="slot">Date & Slot</th><th data-sort="minutes" class="num">Duration</th>
           <th data-sort="language">Language</th><th data-sort="amount" class="num">Amount (₹)</th><th data-sort="method">Method</th><th data-sort="utr">UTR / Txn ID</th>
-          <th data-sort="status">Status</th><th>Actions</th>
+          <th data-sort="status">Session status</th><th>Payment status</th><th>Actions</th>
         </tr></thead>
         <tbody id="rows"></tbody>
       </table>
@@ -172,7 +182,8 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}th.num{text-align:righ
 // placeholder values there: apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId.
 import { CONFIG } from './config.js';
 import { encryptBackup } from './backup-crypto.js';
-import { createStore } from './data.js';
+import { createStore, paymentRefKey } from './data.js';
+import { referenceHTML, bindReferenceCopy, paymentState, paymentLabel, sessionLabel, needsReview, canComplete, isReportablePaid } from './admin-ui.js';
 import { countUp } from './motion.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -200,9 +211,13 @@ $('#loginForm').onsubmit = async e => {
   e.preventDefault(); const btn = $('#loginBtn'); $('#loginErr').textContent = ''; btn.disabled = true; btn.textContent = 'Logging in…';
   try { await store.signIn($('#email').value.trim(), $('#password').value); }
   catch (err) { $('#loginErr').textContent = /invalid|wrong|not-found|credential/i.test(err.code || err.message) ? 'Email or password is incorrect.' : (err.message || 'Login failed.'); }
-  finally { btn.disabled = false; btn.textContent = 'Log in'; }
+  finally { $('#password').value=''; btn.disabled = false; btn.textContent = 'Log in'; }
 };
 $('#logoutBtn').onclick = () => store.signOut();
+function payoutExit(){dispatchEvent(new Event('safespace-quick-exit'));try{sessionStorage.clear();}catch{}location.replace('https://www.google.com/search?q=weather+today');}
+$('#payoutQuickExit').onclick=payoutExit;
+let lastEsc=0;addEventListener('keydown',e=>{if(e.key==='Escape'){const now=Date.now();if(now-lastEsc<600)payoutExit();lastEsc=now;}});
+addEventListener('safespace-session-expired',()=>{ $('#loginErr').textContent='Session locked after inactivity. Please sign in again.'; });
 
 /* ---------- data ---------- */
 function liveRows() {
@@ -210,7 +225,7 @@ function liveRows() {
   const pays = {}; S.live.payments.forEach(p => { if (!pays[p.bookingId] || p.createdAt > pays[p.bookingId].createdAt) pays[p.bookingId] = p; });
   return S.live.bookings.map(b => { const s = st[b.id] || {}, p = pays[b.id];
     return { id: b.id, name: b.name, contact: b.contact, contactType: b.contactType, date: s.date || b.date, time: s.time || b.time, minutes: b.minutes, language: b.language, mode: b.mode, meeting: b.meeting,
-      amount: p?.amountPaid ?? s.amountPaid ?? b.amount, listAmount: b.amount, method: p?.method || s.method || '', utr: p?.utr || s.utr || '', promo: p?.promo || '', status: s.status || b.status || 'new', createdAt: b.createdAt, raw: b };
+      amount: p?.amountPaid ?? s.amountPaid ?? b.amount, listAmount: b.amount, method: p?.method || s.method || '', utr: p?.utr || s.utr || '', promo: p?.promo || '', status: s.status || b.status || 'new', testBooking:b.testBooking===true, createdAt: b.createdAt, raw: b };
   });
 }
 function mockRows() {
@@ -228,7 +243,7 @@ function mockRows() {
 }
 
 /* ---------- render ---------- */
-const PAID = ['confirmed', 'completed'];
+const paidForReport = r => isReportablePaid(r);
 function refresh() {
   S.rows = S.mock ? mockRows() : liveRows();
   $('#srcBadge').textContent = S.mock ? 'Sample data' : 'Live data'; $('#srcBadge').classList.toggle('mock', S.mock);
@@ -242,9 +257,9 @@ function fillFilters() {
 }
 function drawKpis() {
   const R = S.rows, sum = (a, f) => a.reduce((s, x) => s + (Number(f(x)) || 0), 0);
-  const paid = R.filter(r => PAID.includes(r.status)), pend = R.filter(r => r.status === 'pending');
+  const paid = R.filter(r => paidForReport(r)), pend = R.filter(r => r.testBooking!==true && needsReview(r.status,!!r.method));
   const mins = sum(R, r => r.minutes);
-  countUp($('#kTotal'), R.length); $('#kTotalSub').textContent = `${paid.length} paid · ${R.filter(r => r.status === 'new').length} awaiting payment`;
+  countUp($('#kTotal'), R.length); $('#kTotalSub').textContent = `${paid.length} paid · ${R.filter(r => r.testBooking===true).length} test`;
   countUp($('#kRev'), sum(paid, r => r.amount), inr);
   countUp($('#kPend'), sum(pend, r => r.amount), inr); $('#kPendSub').textContent = `${pend.length} booking${pend.length === 1 ? '' : 's'} to verify`;
   countUp($('#kHours'), mins / 60, n => n.toFixed(mins % 60 ? 1 : 0)); $('#kHoursSub').textContent = `${+(sum(paid, r => r.minutes) / 60).toFixed(1)} h paid · avg ${R.length ? Math.round(mins / R.length) : 0} min`;
@@ -254,12 +269,12 @@ async function drawCharts() {
   if (!window.Chart) { await new Promise(r => { const i = setInterval(() => { if (window.Chart) { clearInterval(i); r(); } }, 100); setTimeout(() => { clearInterval(i); r(); }, 8000); }); if (!window.Chart) return; }
   const R = S.rows, text = css('--text'), muted = css('--muted'), line = css('--line');
   Chart.defaults.font.family = 'Inter, system-ui, sans-serif'; Chart.defaults.color = muted;
-  const rev = LANGS.map(l => R.filter(r => r.language === l && PAID.includes(r.status)).reduce((s, r) => s + (+r.amount || 0), 0));
+  const rev = LANGS.map(l => R.filter(r => r.language === l && paidForReport(r)).reduce((s, r) => s + (+r.amount || 0), 0));
   const cnt = LANGS.map(l => R.filter(r => r.language === l).length);
   S.charts.lang?.destroy(); S.charts.status?.destroy();
   S.charts.lang = new Chart($('#langChart'), {
     data: { labels: LANGS, datasets: [
-      { type: 'bar', label: 'Confirmed revenue (₹)', data: rev, backgroundColor: css('--sage'), borderRadius: 8, yAxisID: 'y', order: 2 },
+      { type: 'bar', label: 'Recorded revenue (₹)', data: rev, backgroundColor: css('--sage'), borderRadius: 8, yAxisID: 'y', order: 2 },
       { type: 'bar', label: 'Sessions', data: cnt, backgroundColor: css('--sage-100'), borderColor: css('--sage'), borderWidth: 1.5, borderRadius: 8, yAxisID: 'y1', order: 1 } ] },
     options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
       plugins: { legend: { labels: { color: text, usePointStyle: true } }, tooltip: { callbacks: { label: c => c.dataset.yAxisID === 'y' ? ` Revenue: ${inr(c.raw)}` : ` Sessions: ${c.raw}` } } },
@@ -285,26 +300,27 @@ function waLink(r) {
   const msg = `Hi ${r.name}, this is ${CONFIG.ownerName} from SafeSpace about your booking ${r.id} on ${fmtDate(r.date)}, ${r.time} IST (${r.minutes} min, ${r.language}).`;
   return `https://wa.me/${n}?text=${encodeURIComponent(msg)}`;
 }
+function duplicateRef(r) { const key=paymentRefKey(r); return !!key && S.rows.some(x=>x.id!==r.id && paymentRefKey(x)===key); }
 function drawTable() {
   const rows = filtered();
   $$('th[data-sort]').forEach(th => th.setAttribute('aria-sort', th.dataset.sort === S.sort[0] ? (S.sort[1] > 0 ? 'ascending' : 'descending') : 'none'));
   $('#rows').innerHTML = rows.length ? rows.map(r => `<tr>
-    <td class="mono">${esc(r.id)}</td>
-    <td class="nm"><b>${esc(r.name)}</b><small>${esc(r.mode || '')}${r.meeting === 'inperson' ? ' · In person' : ''}</small></td>
+    <td class="mono ref-cell">${referenceHTML(r.id,'booking ID')}</td>
+    <td class="nm"><b>${esc(r.name)}</b>${r.testBooking===true?'<small class="badge b-new">Test booking</small>':''}<small>${esc(r.mode || '')}${r.meeting === 'inperson' ? ' · In person' : ''}</small></td>
     <td>${fmtDate(r.date)}<br><small class="nm"><small>${esc(r.time || '')} IST</small></small></td>
     <td class="num">${r.minutes} min</td>
     <td>${esc(r.language)}</td>
     <td class="num"><b>${inr(r.amount)}</b>${r.promo ? `<br><small class="nm"><small>${esc(r.promo)}</small></small>` : ''}</td>
     <td>${METHOD[r.method] || '<span class="nm"><small>—</small></span>'}</td>
-    <td class="mono">${esc(r.utr || '—')}</td>
-    <td><span class="badge b-${esc(r.status)}">${STATUS[r.status] || esc(r.status)}</span></td>
+    <td class="mono ref-cell">${referenceHTML(r.utr,'transaction reference')}${duplicateRef(r)?'<br><strong>Duplicate reference</strong>':''}</td>
+    <td><span class="badge b-${esc(r.status)}">${sessionLabel(r.status)}</span></td><td><span class="payment-state">${paymentLabel(paymentState(r.status,!!r.method))}</span></td>
     <td><div class="acts">
-      <button class="btn btn-primary btn-xs" data-act="confirmed" data-id="${esc(r.id)}" ${['new', 'pending'].includes(r.status) ? '' : 'disabled'}>Verify & Confirm</button>
-      <button class="btn btn-ghost btn-xs" data-act="completed" data-id="${esc(r.id)}" ${['confirmed', 'rescheduled'].includes(r.status) ? '' : 'disabled'}>Mark Completed</button>
+      ${needsReview(r.status,!!r.method)?'<button class="btn btn-primary btn-xs" data-act="confirmed" data-id="'+esc(r.id)+'" '+(duplicateRef(r)?'disabled':'')+'>Verify &amp; confirm</button>':''}
+      ${canComplete(r.status,!!r.method)?'<button class="btn btn-ghost btn-xs" data-act="completed" data-id="'+esc(r.id)+'">Mark completed</button>':''}
       <a class="btn ${r.contactType === 'whatsapp' ? 'btn-wa' : 'btn-ghost'} btn-xs" href="${esc(waLink(r))}" target="_blank" rel="noopener">${r.contactType === 'whatsapp' ? 'Open WhatsApp' : 'Email'}</a>
-    </div></td></tr>`).join('') : `<tr><td colspan="10" class="empty">${S.rows.length ? 'No bookings match these filters.' : 'No bookings yet. Turn on "Preview with sample data" to see how this looks.'}</td></tr>`;
+    </div></td></tr>`).join('') : `<tr><td colspan="11" class="empty">${S.rows.length ? 'No bookings match these filters.' : 'No bookings yet. Turn on "Preview with sample data" to see how this looks.'}</td></tr>`;
   $('#shown').textContent = `Showing ${rows.length} of ${S.rows.length}`;
-  $('#shownSum').textContent = `Filtered total: ${inr(rows.reduce((s, r) => s + (+r.amount || 0), 0))} · paid ${inr(rows.filter(r => PAID.includes(r.status)).reduce((s, r) => s + (+r.amount || 0), 0))}`;
+  $('#shownSum').textContent = `Filtered total (excl. tests): ${inr(rows.filter(r=>r.testBooking!==true).reduce((s, r) => s + (+r.amount || 0), 0))} · paid ${inr(rows.filter(r => paidForReport(r)).reduce((s, r) => s + (+r.amount || 0), 0))}`;
 }
 
 /* ---------- actions ---------- */
@@ -319,9 +335,12 @@ async function sendConfirmEmail(r) {
   try { const res = await fetch('https://api.emailjs.com/api/v1.0/email/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service_id: e.serviceId, template_id: e.clientTemplateId, user_id: e.publicKey, template_params: params }) }); return res.ok; }
   catch { return false; }
 }
+bindReferenceCopy($('#rows'),toast);
 $('#rows').addEventListener('click', async e => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
   const r = S.rows.find(x => x.id === b.dataset.id); if (!r) return; const act = b.dataset.act;
+  if(act==='confirmed' && (!needsReview(r.status,!!r.method)||duplicateRef(r)))return toast('Payment must be submitted and unique before confirmation.');
+  if(act==='completed' && (!canComplete(r.status,!!r.method)))return toast('Verify payment before completion.');
   const q = act === 'confirmed' ? `Confirm payment of ${inr(r.amount)} for ${r.name} (${r.id})?${r.utr && r.utr !== 'CASH' ? `\nUTR: ${r.utr}\n\nCheck this UTR in your PhonePe/bank app first.` : ''}` : `Mark ${r.name}'s session (${r.id}) as completed?`;
   if (!confirm(q)) return;
   if (S.mock) { r.status = act; refresh(); return toast(`Sample data: marked ${STATUS[act]} (not saved).`); }
@@ -347,7 +366,7 @@ function incomeData() {
   const fy = +$('#fy').value; const months = [];
   for (let i = 0; i < 12; i++) { const m = (3 + i) % 12 + 1, y = m >= 4 ? fy : fy + 1; months.push({ key: `${y}-${String(m).padStart(2, '0')}`, label: new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }), n: 0, mins: 0, upi: 0, bank: 0, cash: 0, other: 0, total: 0 }); }
   const idx = Object.fromEntries(months.map((m, i) => [m.key, i]));
-  S.rows.filter(r => PAID.includes(r.status) && fyOf(r.date) === fy).forEach(r => { const m = months[idx[String(r.date).slice(0, 7)]]; if (!m) return; const a = +r.amount || 0;
+  S.rows.filter(r => paidForReport(r) && fyOf(r.date) === fy).forEach(r => { const m = months[idx[String(r.date).slice(0, 7)]]; if (!m) return; const a = +r.amount || 0;
     m.n++; m.mins += +r.minutes || 0; m.total += a; m[['upi', 'bank', 'cash'].includes(r.method) ? r.method : 'other'] += a; });
   return months;
 }
@@ -367,7 +386,7 @@ $('#incCsv').onclick = () => {
   const lines = [['Month', 'Paid sessions', 'Hours', 'UPI (INR)', 'Bank (INR)', 'Cash (INR)', 'Total (INR)'], ...M.map(m => [m.label, m.n, (m.mins / 60).toFixed(2), m.upi, m.bank, m.cash, m.total])];
   const t = M.reduce((a, m) => [a[0] + m.n, a[1] + m.mins, a[2] + m.upi, a[3] + m.bank, a[4] + m.cash, a[5] + m.total], [0, 0, 0, 0, 0, 0]);
   lines.push([fyLabel(fy) + ' total', t[0], (t[1] / 60).toFixed(2), t[2], t[3], t[4], t[5]], [], ['Booking ID', 'Session date', 'Amount (INR)', 'Method', 'UTR / Transaction ID', 'Status']);
-  S.rows.filter(r => PAID.includes(r.status) && fyOf(r.date) === fy).sort((a, b) => String(a.date).localeCompare(b.date)).forEach(r => lines.push([r.id, r.date, r.amount, METHOD[r.method] || '', r.utr || '', STATUS[r.status]]));
+  S.rows.filter(r => paidForReport(r) && fyOf(r.date) === fy).sort((a, b) => String(a.date).localeCompare(b.date)).forEach(r => lines.push([r.id, r.date, r.amount, METHOD[r.method] || '', r.utr || '', STATUS[r.status]]));
   download('\uFEFF' + lines.map(l => l.map(csvCell).join(',')).join('\r\n'), `safespace-income-${fyLabel(fy).replace(/\s/g, '')}${S.mock ? '-sample' : ''}.csv`, 'text/csv;charset=utf-8');
   toast('Income CSV downloaded.');
 };
@@ -404,7 +423,7 @@ $('#backupBtn').onclick = async () => {
 $('#csvBtn').onclick = () => {
   const rows = filtered(); if (!rows.length) return toast('Nothing to export with these filters.');
   const cols = [['Booking ID', r => r.id], ['Name / Alias', r => r.name], ['Contact', r => r.contact], ['Date', r => r.date], ['Slot (IST)', r => r.time], ['Duration (min)', r => r.minutes], ['Language', r => r.language], ['Mode', r => r.mode],
-    ['Meeting', r => r.meeting === 'inperson' ? 'In person' : 'Virtual'], ['Amount (INR)', r => r.amount], ['Promo', r => r.promo || ''], ['Payment Method', r => METHOD[r.method] || ''], ['UTR / Transaction ID', r => r.utr || ''], ['Status', r => STATUS[r.status] || r.status],
+    ['Meeting', r => r.meeting === 'inperson' ? 'In person' : 'Virtual'], ['Amount (INR)', r => r.amount], ['Promo', r => r.promo || ''], ['Payment Method', r => METHOD[r.method] || ''], ['UTR / Transaction ID', r => r.utr || ''], ['Session status', r => sessionLabel(r.status)], ['Payment status', r => paymentLabel(paymentState(r.status,!!r.method))], ['Test booking', r=>r.testBooking===true?'Yes':'No'],
     ['Booked On', r => r.createdAt ? new Date(r.createdAt).toLocaleString('en-IN') : '']];
   const csv = '\uFEFF' + [cols.map(c => c[0]), ...rows.map(r => cols.map(c => c[1](r)))].map(l => l.map(csvCell).join(',')).join('\r\n');
   download(csv, `safespace-payouts-${new Date().toLocaleDateString('en-CA')}${S.mock ? '-sample' : ''}.csv`, 'text/csv;charset=utf-8');

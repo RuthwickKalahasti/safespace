@@ -258,7 +258,7 @@ function bind() {
     else if (t.id === 'jarShake') renderJar();
     else if (t.dataset.artTag) renderArticles(t.dataset.artTag);
     else if (t.dataset.share) { const a = ARTICLES.find(x => x.id === t.dataset.share); const url = location.origin + location.pathname + '#resources'; try { if (navigator.share) await navigator.share({ title: a.title, text: a.title + ' · SafeSpace', url }); else { await navigator.clipboard.writeText(url); toast('Link copied.'); } } catch {} }
-    else if (t.id === 'quickExit') quickExit();
+    else if (t.id === 'quickExit' || t.hasAttribute('data-quick-exit')) quickExit();
   });
   document.addEventListener('submit', e => { if (e.target.id === 'qzForm') scoreQuiz(e); });
   document.addEventListener('input', e => { if (e.target.id === 'sndVol' && SND.master) SND.master.gain.value = +e.target.value; });
@@ -266,7 +266,7 @@ function bind() {
   let lastEsc = 0; document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; const n = Date.now(); if (n - lastEsc < 600) quickExit(); lastEsc = n; });
   window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (!h.startsWith('tools')) { if (BR.running) brStop(); } });
 }
-function quickExit() { sndStop(); try { sessionStorage.clear(); } catch {} location.replace('https://www.google.com/search?q=weather+today'); }
+function quickExit() { sndStop(); dispatchEvent(new Event('safespace-quick-exit')); try { sessionStorage.clear(); } catch {} location.replace('https://www.google.com/search?q=weather+today'); }
 
 function registerPWA() {
   if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;

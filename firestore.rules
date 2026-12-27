@@ -72,7 +72,8 @@ service cloud.firestore {
       get(/databases/$(database)/documents/bookingStatus/$(d().bookingId)).data.status == 'new' &&
       status(d().bookingId).status == 'pending' && d().method in ['upi','bank','cash'] && str(d().utr,100)
       && ((d().method == 'cash' && d().utr == 'CASH' && booking(d().bookingId).meeting == 'inperson') ||
-          (d().method != 'cash' && d().utr.size() >= 6))
+          (d().method == 'upi' && d().utr.matches('^[0-9]{12}$')) ||
+          (d().method == 'bank' && d().utr.matches('^[A-Za-z0-9-]{6,100}$') && d().utr.matches('.*[0-9].*')))
       && d().amountPaid is int && ((d().promo == '' && d().amountPaid == booking(d().bookingId).amount) ||
        (d().promo == 'FIRST100' && d().amountPaid == booking(d().bookingId).amount-100))
       && (!('screenshot' in d()) || (str(d().screenshot,900000) && d().screenshot.matches('data:image/jpeg;base64,.*')));

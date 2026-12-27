@@ -1,7 +1,8 @@
 import { CONFIG } from './config.js';
 import { crisisCheck, hasRisk, rateOk, isBot, consentRecord } from './safety.js';
 import { STRINGS, LANGS } from './i18n.js';
-import { createStore } from './data.js';
+import { createStore, paymentRefKey, validPaymentReference } from './data.js';
+import { referenceHTML, bindReferenceCopy, paymentState, paymentLabel, sessionLabel, needsReview, canComplete, isReportablePaid, matchesBooking } from './admin-ui.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -82,7 +83,7 @@ function route() {
   if (scr === 'share') setShareTab(h === 'journal' ? 'journal' : 'vent');
   if (scr === 'book') { renderCal(); if(B.date)renderSlots(); updateSummary(); }
   if (scr === 'pay') renderPay();
-  if (scr === 'admin') initAdmin();
+  if (scr === 'admin') { initAdmin(); if (!$('#adminApp').hidden) startAdmin(); } else if(adminBooted && A.started) stopAdmin();
   if (scr !== 'about') { replyUnsub?.(); replyUnsub=null; $('#replyThread').textContent=''; $('#chkResult').textContent=''; }
   if (scr !== 'home' && breath.running) toggleBreath();
   requestAnimationFrame(() => anchor ? document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth' }) : window.scrollTo(0, 0));
@@ -265,7 +266,7 @@ $('#proceedBtn').onclick = async () => {
   try {
     await store.batch([['create', 'slotLocks', lockId(B.date, B.time), { date: B.date, time: B.time, minutes: B.minutes }], ['create', 'reservationProof', lockId(B.date,B.time), {bookingId:id}], ['set', 'bookings', id, booking], ['set', 'bookingStatus', id, status], ['set', 'threads', id, { type: 'booking', createdAt: now }]]);
     sessionStorage.setItem('ss_booking', JSON.stringify({...booking, note:'', location:'', contact:''}));
-    P.discount = 0; P.promo = ''; P.shot = '';
+    P.method='upi'; P.discount = 0; P.promo = ''; P.shot = ''; $('#utrInput').value=''; $('#shotInput').value=''; $('#shotPreview').hidden=true; $('#dropText').textContent='Optional: drop or tap to add a payment screenshot';
     sendBookingEmails(booking);
     B.date = ''; B.time = '';
     location.hash = 'pay';
@@ -294,35 +295,36 @@ function sendBookingEmails(b) {
 }
 
 /* ---------- payment ---------- */
-const P = { method: 'upi', discount: 0, promo: '', shot: '' };
+const P = { method: 'upi', discount: 0, promo: '', shot: '', submitting:false };
 const curBooking = () => JSON.parse(sessionStorage.getItem('ss_booking') || 'null');
-const payTotal = b => Math.max(0, b.amount - P.discount);
+const payTotal = b => b.paymentSubmitted && Number.isFinite(b.submittedAmount) ? b.submittedAmount : Math.max(0, b.amount - P.discount);
 function renderPay() {
   const b = curBooking();
   $('#payEmpty').hidden = !!b; $('#payMain').hidden = !b; if (!b) return;
   const tot = payTotal(b);
-  $('#paySummary').innerHTML = [['Session', esc(b.sessionName)], ['Duration', b.minutes + ' min'], ['Type', b.meeting === 'inperson' ? 'In Person' : esc(b.mode)], ['Language', LANG_NAMES[b.language]], ['Date & Time', `${fmtDate(b.date)}, ${esc(b.time)} IST`], ['Booking ID', `<span id="bkId">${esc(b.id)}</span> <button class="btn btn-ghost btn-sm" data-copy-from="bkId" type="button">Copy</button>`]].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('') + `<div class="amt"><span>Total</span><b>${P.discount ? `<s>${inr(b.amount)}</s>` : ''}${inr(tot)}</b></div>`;
-  $('#cpUpi').textContent = CONFIG.upiId; $('#cpMobile').textContent = CONFIG.upiMobile;
+  $('#paySummary').innerHTML = [['Session', esc(b.sessionName)], ['Duration', b.minutes + ' min'], ['Type', b.meeting === 'inperson' ? 'In Person' : esc(b.mode)], ['Language', LANG_NAMES[b.language]], ['Date & Time', `${fmtDate(b.date)}, ${esc(b.time)} IST`], ['Booking ID', `<div class="checkout-reference-value"><code id="bkId">${esc(b.id)}</code><button class="btn btn-ghost btn-sm" data-copy-from="bkId" type="button">Copy</button></div>`]].map(([k, v]) => `<div class="${k==='Booking ID'?'checkout-reference':''}"><span>${k}</span><div>${v}</div></div>`).join('') + `<div class="amt"><span>${b.paymentSubmitted?'Submitted amount':'Amount payable'}</span><b>${tot<b.amount ? `<s>${inr(b.amount)}</s>` : ''}${inr(tot)}</b></div>`;
+  $('#cpUpi').textContent = CONFIG.upiId; $('#cpMobile').textContent = CONFIG.upiMobile; $('#upiMobileRow').hidden=!CONFIG.upiMobile;
   $('#cpHolder').textContent = CONFIG.bank.holder; $('#cpAcc').textContent = CONFIG.bank.number; $('#cpIfsc').textContent = CONFIG.bank.ifsc; $('#cpBank').textContent = CONFIG.bank.bank;
   const hasBank = !!(CONFIG.bank && CONFIG.bank.number); const bt = $('#payTabs [data-pay="bank"]'); if (bt) bt.hidden = !hasBank; if (!hasBank && P.method === 'bank') P.method = 'upi';
-  $('#qrBox').hidden = !CONFIG.upiQrImage;
+  $('#qrBox').hidden = !CONFIG.upiQrImage; $('#upiLayout').classList.toggle('has-qr',!!CONFIG.upiQrImage);
   $('#qrBox').innerHTML = CONFIG.upiQrImage ? `<img src="${esc(CONFIG.upiQrImage)}" alt="UPI QR code for ${esc(CONFIG.upiId)}">` : `<span>QR code placeholder<br><small>Add your UPI QR image in config.js</small></span>`;
   $('#upiLink').href = `upi://pay?pa=${encodeURIComponent(CONFIG.upiId)}&pn=${encodeURIComponent(CONFIG.ownerName)}&am=${tot}&cu=INR&tn=${encodeURIComponent('SafeSpace-'+b.id.slice(-6))}`;
-  $('#cashNote').innerHTML = b.meeting === 'inperson' ? `Pay in cash if meeting in person: <b>${inr(tot)}</b> when we meet. Tap Confirm Payment below so your slot is held.` : `Pay in cash if meeting in person. Your booking is virtual, so please use UPI${CONFIG.bank && CONFIG.bank.number ? ' or bank transfer' : ''}.`;
-  $('#verifyCard').hidden = !!b.paymentSubmitted; $('#payDone').hidden = !b.paymentSubmitted; $('#payDoneId').textContent = b.id;
+  $('#cashNote').innerHTML = b.meeting === 'inperson' ? `Pay in cash if meeting in person: <b>${inr(tot)}</b> when we meet. Submit a cash payment request below. No payment is recorded as received until the listener collects and verifies it.` : `Pay in cash if meeting in person. Your booking is virtual, so please use UPI${CONFIG.bank && CONFIG.bank.number ? ' or bank transfer' : ''}.`;
+  $('#verifyCard').hidden = !!b.paymentSubmitted; $('#payDone').hidden = !b.paymentSubmitted; $('#payDoneId').textContent = b.id; $('#promoCard').hidden=!!b.paymentSubmitted; $('#payTabs').hidden=!!b.paymentSubmitted; $('#waBtn').hidden=!!b.paymentSubmitted; if(b.paymentSubmitted && b.submittedMethod)P.method=b.submittedMethod; $('#payDoneTitle').textContent=b.submittedMethod==='cash'?'Cash payment request submitted':'Submitted for verification'; $('#payDoneNote').textContent=b.submittedMethod==='cash'?'Cash is due in person. Your session remains pending until payment is verified.':'Your session is not confirmed until the listener verifies payment.';
   setPayMethod(P.method);
 }
 function setPayMethod(m) {
   P.method = m; const b = curBooking();
   $$('#payTabs [data-pay]').forEach(x => x.setAttribute('aria-selected', x.dataset.pay === m));
-  $$('[data-paypanel]').forEach(p => p.hidden = p.dataset.paypanel !== m);
+  $$('[data-paypanel]').forEach(p => p.hidden = !!b?.paymentSubmitted || p.dataset.paypanel !== m);
   $('#utrWrap').hidden = m === 'cash'; $('#dropZone').hidden = m === 'cash';
-  $('#payConfirm').disabled = m === 'cash' && b?.meeting !== 'inperson';
+  const input=$('#utrInput'); input.inputMode=m==='upi'?'numeric':'text'; input.maxLength=100; input.placeholder=m==='upi'?'12-digit UPI reference':'Bank UTR / reference'; $('#utrLabel').textContent=m==='upi'?'UPI reference (RRN)':'Bank transfer reference (UTR)'; $('#utrHelp').textContent=m==='upi'?'Use the 12-digit bank reference shown on your UPI payment receipt, not the app-specific transaction ID.':'Use the bank reference from your receipt (letters, digits or hyphens, including at least one digit).'; $('#payVerifyHint').textContent=m==='cash'?'Cash is due in person. Submitting this request is not confirmation of payment.':'Your booking remains pending until the listener checks the actual payment.'; clearUtrError();
+  $('#payConfirm').disabled = P.submitting || (m === 'cash' && b?.meeting !== 'inperson');
   updateWa();
 }
-$('#payTabs').onclick = e => { const b = e.target.closest('[data-pay]'); if (b) setPayMethod(b.dataset.pay); };
+$('#payTabs').onclick = e => { const b = e.target.closest('[data-pay]'); if (b && !b.hidden && !P.submitting && !curBooking()?.paymentSubmitted) { if(P.method!==b.dataset.pay){$('#utrInput').value=''; P.shot=''; $('#shotInput').value=''; $('#shotPreview').hidden=true; $('#dropText').textContent='Optional: drop or tap to add a payment screenshot';} setPayMethod(b.dataset.pay); } };
 $('#promoApply').onclick = () => {
-  const code = $('#promoInput').value.trim().toUpperCase(), off = Object.hasOwn(CONFIG.promoCodes,code) ? CONFIG.promoCodes[code] : 0;
+  if(P.submitting || curBooking()?.paymentSubmitted)return; const code = $('#promoInput').value.trim().toUpperCase(), off = Object.hasOwn(CONFIG.promoCodes,code) ? CONFIG.promoCodes[code] : 0;
   if (off) { P.discount = off; P.promo = code; $('#promoMsg').textContent = `${code} applied: ${inr(off)} off.`; }
   else { P.discount = 0; P.promo = ''; $('#promoMsg').textContent = code ? 'That code is not valid.' : ''; }
   renderPay();
@@ -333,7 +335,9 @@ function updateWa() {
   const msg = `Hi ${CONFIG.ownerName}, sharing my SafeSpace payment details.\n\nBooking ID: ${b.id}\nName: ${b.name}\nLanguage: ${b.language}\nType: ${b.meeting === 'inperson' ? 'In person' : b.mode}\nSlot: ${fmtDate(b.date)}, ${b.time} IST (${b.minutes} min)\nAmount: ${inr(payTotal(b))}${P.promo ? ` (promo ${P.promo})` : ''}\nPayment method: ${METHOD_NAME[P.method]}\nUTR: ${$('#utrInput').value.trim() || '—'}\n\n(Attaching screenshot)`;
   $('#waBtn').href = `https://wa.me/${CONFIG.whatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(msg)}`;
 }
-$('#utrInput').oninput = updateWa;
+function clearUtrError(){const el=$('#utrInput');el.classList.remove('invalid');el.removeAttribute('aria-invalid');$('#utrError').hidden=true;$('#utrError').textContent='';}
+function showUtrError(msg){const el=$('#utrInput');el.classList.add('invalid');el.setAttribute('aria-invalid','true');$('#utrError').textContent=msg;$('#utrError').hidden=false;el.focus();}
+$('#utrInput').oninput = () => {clearUtrError();updateWa();};
 function compressImage(file) {
   return new Promise((res, rej) => {
     const img = new Image(), url = URL.createObjectURL(file);
@@ -352,19 +356,19 @@ const dz = $('#dropZone');
 ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
 dz.addEventListener('drop', e => handleShot(e.dataTransfer.files[0]));
 $('#payConfirm').onclick = async () => {
-  const b = curBooking(); if (!b || b.paymentSubmitted || (P.method==='cash' && b.meeting!=='inperson')) return;
-  const utr = $('#utrInput').value.trim();
-  if (P.method !== 'cash' && utr.length < 6) { $('#utrInput').classList.add('invalid'); return toast('Enter the UTR / transaction ID from your payment app.'); }
-  $('#utrInput').classList.remove('invalid');
+  const b = curBooking(); if (!b || b.paymentSubmitted || P.submitting || (P.method==='cash' && b.meeting!=='inperson')) return;
+  const utr = P.method==='cash'?'CASH':$('#utrInput').value.trim();
+  if (!validPaymentReference(P.method,utr,b.meeting)) return showUtrError(P.method==='upi'?'Enter the 12-digit UPI bank reference (RRN).':'Enter a valid bank reference, including at least one digit.');
+  clearUtrError(); P.submitting=true;
   const btn = $('#payConfirm'); btn.disabled = true; btn.textContent = 'Submitting…';
   const now = Date.now(), total = payTotal(b);
   const pay = { bookingId: b.id, method: P.method, utr: P.method === 'cash' ? 'CASH' : utr, amountPaid: total, promo: P.promo || '', createdAt: now };
   if (P.shot && P.shot.length < 900000) pay.screenshot = P.shot;
   try {
     await store.batch([['set', 'payments', `${b.id}_PAY`, pay], ['update', 'bookingStatus', b.id, { status: 'pending', updatedAt: now }]]);
-    b.paymentSubmitted = true; sessionStorage.setItem('ss_booking', JSON.stringify(b)); renderPay();
+    b.paymentSubmitted = true; b.submittedAmount=total; b.submittedMethod=pay.method; sessionStorage.setItem('ss_booking', JSON.stringify(b)); renderPay();
   } catch (err) { console.error(err); toast('Could not submit. Please try again or send it on WhatsApp.'); }
-  finally { btn.disabled = false; btn.textContent = t('pay.confirm'); }
+  finally { P.submitting=false; btn.disabled = P.method==='cash' && b.meeting!=='inperson'; btn.textContent = t('pay.confirm'); }
 };
 
 /* ---------- check booking & replies ---------- */
@@ -424,14 +428,15 @@ $('#fbSend').onclick = async () => {
 };
 
 /* ---------- admin ---------- */
-const A = { tab: 'vents', filter: 'all', sel: null, d: { vents: [], bookings: [], bookingStatus: [], payments: [], blocked: [], feedback: [], testimonials: [] }, unsubs: [], msgUnsub: null, started: false, prefillDate: '' };
+const A = { tab: 'overview', filter: 'all', query: '', sel: null, d: { vents: [], bookings: [], bookingStatus: [], payments: [], blocked: [], feedback: [], testimonials: [] }, unsubs: [], msgUnsub: null, started: false, prefillDate: '' };
 let adminBooted = false, mainKey = '';
 function initAdmin() {
   if (adminBooted) return; adminBooted = true;
   if (!store.live) $('#adminLoginHint').textContent = store.available ? 'Demo mode: any email with password "demo".' : 'Sign-in is temporarily unavailable.';
-  store.onAuth(user => { if (store.live && user && user.uid!==CONFIG.adminUid) { store.signOut(); toast('Admin access denied.'); return; } $('#adminLogin').hidden = !!user; $('#adminApp').hidden = !user; user ? startAdmin() : stopAdmin(); });
+  store.onAuth(user => { if (store.live && user && user.uid!==CONFIG.adminUid) { store.signOut(); toast('Admin access denied.'); return; } $('#adminLogin').hidden = !!user; $('#adminApp').hidden = !user; user && document.body.dataset.screen==='admin' ? startAdmin() : stopAdmin(); });
 }
-$('#adminForm').onsubmit = async e => { e.preventDefault(); try { await store.signIn($('#adminEmail').value.trim(), $('#adminPw').value); } catch (err) { toast(err.message?.replace('Firebase: ', '') || 'Sign-in failed'); } };
+$('#adminForm').onsubmit = async e => { e.preventDefault(); const btn=$('#adminForm button[type=submit]'); btn.disabled=true; try { await store.signIn($('#adminEmail').value.trim(), $('#adminPw').value); } catch (err) { toast(err.message?.replace('Firebase: ', '') || 'Sign-in failed'); } finally { $('#adminPw').value=''; btn.disabled=false; } };
+addEventListener('safespace-session-expired',()=>toast('Session locked after inactivity. Please sign in again.'));
 $('#adminOut').onclick = () => store.signOut();
 function startAdmin() {
   if (A.started) return; A.started = true;
@@ -443,7 +448,7 @@ function startAdmin() {
     renderAdmin();
   }));
 }
-function stopAdmin() { A.unsubs.forEach(u => u?.()); A.unsubs = []; A.msgUnsub?.(); A.msgUnsub = null; A.started = false; mainKey = ''; A.sel=null; for (const c of Object.keys(A.d)) A.d[c]=[]; $('#adminMain').textContent=''; $('#inbox').textContent=''; }
+function stopAdmin() { A.unsubs.forEach(u => u?.()); A.unsubs = []; A.msgUnsub?.(); A.msgUnsub = null; A.started = false; mainKey = ''; A.sel=null; A.query=''; $('#adminSearch').value=''; for (const c of Object.keys(A.d)) A.d[c]=[]; $('#adminMain').textContent=''; $('#inbox').textContent=''; }
 function bookingRows() {
   const st = Object.fromEntries(A.d.bookingStatus.map(s => [s.id, s]));
   const pays = {}; A.d.payments.forEach(p => { if (!pays[p.bookingId] || p.createdAt > pays[p.bookingId].createdAt) pays[p.bookingId] = p; });
@@ -452,50 +457,64 @@ function bookingRows() {
 function renderAdmin() {
   $('#cntVents').textContent = A.d.vents.filter(v => v.status === 'new').length || '';
   $('#cntBookings').textContent = A.d.bookingStatus.filter(s => ['new', 'pending'].includes(s.status)).length || '';
+  $('#cntPayments').textContent = bookingRows().filter(b=>needsReview(b.status,!!b.pay)).length || '';
   $$('#adminTabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.atab === A.tab));
   const fWrap = $('#adminFilter');
-  if (A.tab === 'vents' || A.tab === 'bookings') {
+  $('#adminSearchWrap').hidden = !['bookings','payments'].includes(A.tab);
+  if (['vents','bookings','payments'].includes(A.tab)) {
     fWrap.hidden = false;
-    const opts = A.tab === 'vents' ? ['all', 'new', 'replied', 'completed'] : ['all', 'new', 'pending', 'confirmed', 'rescheduled', 'completed'];
-    pills(fWrap, opts, { selected: A.filter, labels: { all: 'All', ...STATUS }, onChange: v => { A.filter = v; renderAdmin(); } });
+    const opts = A.tab === 'vents' ? ['all', 'new', 'replied', 'completed'] : A.tab==='payments' ? ['review','all','recorded-paid'] : ['all', 'new', 'pending', 'confirmed', 'rescheduled', 'completed'];
+    pills(fWrap, opts, { selected: A.filter, labels: { all: 'All', ...STATUS, review:'Needs review', 'recorded-paid':'Recorded paid' }, onChange: v => { A.filter = v; renderAdmin(); } });
   } else fWrap.hidden = true;
   const ib = $('#inbox');
   if (A.tab === 'vents') {
     const rows = A.d.vents.slice().sort((a, b) => b.createdAt - a.createdAt).filter(v => A.filter === 'all' || v.status === A.filter);
     ib.innerHTML = rows.map(v => `<li><button data-sel="${esc(v.id)}" aria-current="${A.sel === v.id}"><span class="row"><span class="nm">${esc(v.nickname)}</span>${badge(v.status)}${v.riskFlag ? '<span class="badge risk">⚠ Crisis words</span>' : ''}</span><span class="pv">${esc(v.message)}</span><span class="meta"><span class="tag">${esc(v.language)}</span><span class="tag">${esc(v.mood)}</span><span class="tag">${fmtTs(v.createdAt)}</span></span></button></li>`).join('') || '<li class="muted small center pad">Nothing here yet.</li>';
-  } else if (A.tab === 'bookings') {
-    const rows = bookingRows().filter(b => A.filter === 'all' || b.status === A.filter);
-    ib.innerHTML = rows.map(b => `<li><button data-sel="${esc(b.id)}" aria-current="${A.sel === b.id}"><span class="row"><span class="nm">${esc(b.name)}</span>${badge(b.status)}${b.riskFlag ? '<span class="badge risk">⚠ Crisis words</span>' : ''}</span><span class="pv">${fmtDate(b.date)}, ${esc(b.time)} · ${b.minutes} min · ${inr(b.pay?.amountPaid ?? b.amount)}</span><span class="meta"><span class="tag">${esc(b.language)}</span><span class="tag">${b.meeting === 'inperson' ? 'In person' : esc(b.mode)}</span>${b.pay ? `<span class="tag">${esc(METHOD_NAME[b.pay.method])}</span>` : ''}${b.rescheduleRequest ? '<span class="tag">Reschedule asked</span>' : ''}</span></button></li>`).join('') || '<li class="muted small center pad">No bookings yet.</li>';
+  } else if (A.tab === 'bookings' || A.tab==='payments') {
+    const rows = bookingRows().filter(b => (A.tab!=='payments' || b.pay) && (A.filter === 'all' || (A.tab==='payments'? paymentState(b.status,!!b.pay)===A.filter : b.status === A.filter)) && matchesBooking(b,A.query));
+    ib.innerHTML = rows.map(b => `<li><button data-sel="${esc(b.id)}" aria-current="${A.sel === b.id}"><span class="row"><span class="nm">${esc(b.name)}</span>${badge(b.status)}${b.testBooking===true?'<span class="tag">Test</span>':''}${b.riskFlag ? '<span class="badge risk">⚠ Crisis words</span>' : ''}</span><span class="pv">${fmtDate(b.date)}, ${esc(b.time)} · ${b.minutes} min · ${inr(b.pay?.amountPaid ?? b.amount)}</span><span class="meta"><span class="tag">${esc(b.language)}</span><span class="tag">${b.meeting === 'inperson' ? 'In person' : esc(b.mode)}</span>${b.pay ? `<span class="tag">${esc(METHOD_NAME[b.pay.method])}</span>` : ''}${b.rescheduleRequest ? '<span class="tag">Reschedule asked</span>' : ''}</span></button></li>`).join('') || '<li class="muted small center pad">'+(A.query?'No matching bookings.':A.tab==='payments'?'No payments in this view.':'No bookings yet.')+'</li>';
   } else if (A.tab === 'feedback') {
     const pub = new Set(A.d.testimonials.map(x => x.id));
     ib.innerHTML = A.d.feedback.slice().sort((a, b) => b.createdAt - a.createdAt).map(f => `<li><button data-sel="${esc(f.id)}" aria-current="${A.sel === f.id}"><span class="row"><span class="nm">${SCORE_EMOJI[f.score - 1]} ${f.score}/5</span>${pub.has(f.id) ? '<span class="badge st-confirmed">Published</span>' : ''}</span><span class="pv">${esc(f.text) || 'No comment'}</span><span class="meta"><span class="tag">${fmtTs(f.createdAt)}</span></span></button></li>`).join('') || '<li class="muted small center pad">No feedback yet.</li>';
-  } else ib.innerHTML = '<li class="muted small pad">Block dates or hours on the right. Booked slots lock automatically.</li>';
+  } else ib.innerHTML = A.tab==='overview' ? '<li class="muted small pad">Choose a section to manage your sessions.</li>' : '<li class="muted small pad">Block dates or hours on the right. Booked slots lock automatically.</li>';
   renderAdminMain();
 }
-$('#adminTabs').onclick = e => { const b = e.target.closest('[data-atab]'); if (!b) return; A.tab = b.dataset.atab; A.filter = 'all'; A.sel = null; A.msgUnsub?.(); A.msgUnsub = null; mainKey = ''; renderAdmin(); };
+function selectAdminTab(tab) { A.tab=tab; A.filter=tab==='payments'?'review':'all'; A.query=''; $('#adminSearch').value=''; A.sel=null; A.msgUnsub?.(); A.msgUnsub=null; mainKey=''; renderAdmin(); }
+$('#adminTabs').onclick = e => { const b=e.target.closest('[data-atab]'); if(b)selectAdminTab(b.dataset.atab); };
+$('#adminSearch').addEventListener('input',e=>{A.query=e.target.value;A.sel=null;renderAdmin();});
+bindReferenceCopy($('#adminMain'),toast);
+function isDuplicatePayment(b) { const key=paymentRefKey(b?.pay); return !!key && A.d.payments.some(p=>p.bookingId!==b.id && paymentRefKey(p)===key); }
+function renderAdminOverview(main) {
+ const rows=bookingRows(), pending=rows.filter(b=>needsReview(b.status,!!b.pay)), paid=rows.filter(isReportablePaid);
+ const total=paid.reduce((n,b)=>n+Number(b.pay?.amountPaid ?? b.amount ?? 0),0);
+ const metrics=[['New messages',A.d.vents.filter(v=>v.status==='new').length],['Bookings',rows.length],['Payments to review',pending.length],['Recorded revenue (excl. tests)',inr(total)]];
+ main.innerHTML='<div class="admin-overview"><h2 class="h2">Overview</h2><div class="admin-kpis">'+metrics.map(([label,value])=>'<article><span>'+esc(label)+'</span><b>'+esc(value)+'</b></article>').join('')+'</div><h3>Manage SafeSpace</h3><div class="admin-shortcuts"><button class="btn btn-outline" data-admin-tab="vents">Listener Inbox</button><button class="btn btn-outline" data-admin-tab="bookings">Manage bookings</button><button class="btn btn-primary" data-admin-tab="payments">Review payments</button><button class="btn btn-outline" data-admin-tab="slots">Availability</button><a class="btn btn-outline" href="admin-payouts.html">Income, payouts &amp; backups</a></div><p class="muted small mt">Manual payment verification: check the actual transaction in your payment account before confirming. Duplicate references are blocked in this review interface.</p></div>';
+}
+$('#adminMain').addEventListener('click',e=>{const b=e.target.closest('[data-admin-tab]');if(b)selectAdminTab(b.dataset.adminTab);});
 $('#inbox').onclick = e => { const b = e.target.closest('[data-sel]'); if (!b) return; A.sel = b.dataset.sel; renderAdmin(); if (innerWidth < 900) $('#adminMain').scrollIntoView({ behavior: 'smooth' }); };
 const CRISIS_NOTE = '<p class="risk-note">⚠ This message contains crisis words. Reply soon, share Tele-MANAS 14416 / 112, and follow your crisis steps (CRISIS_PROTOCOL.md).</p>';
 function renderAdminMain() {
   const main = $('#adminMain');
+  if (A.tab === 'overview') { mainKey=''; return renderAdminOverview(main); }
   if (A.tab === 'slots') { mainKey = ''; return renderSlotAdmin(main); }
   if (A.tab === 'feedback') { mainKey = ''; return renderFeedbackMain(main); }
   const item = A.tab === 'vents' ? A.d.vents.find(v => v.id === A.sel) : bookingRows().find(b => b.id === A.sel);
-  if (!item) { mainKey = ''; A.msgUnsub?.(); A.msgUnsub = null; main.innerHTML = '<p class="muted center pad-lg">Select a message or booking.</p>'; return; }
+  if (!item) { mainKey = ''; A.msgUnsub?.(); A.msgUnsub = null; main.innerHTML = '<div class="admin-empty"><h3>'+ (A.tab==='payments'?'Payment review':A.tab==='bookings'?'Booking details':'Listener messages')+'</h3><p class="muted">'+ (A.tab==='payments'?'Select a submitted payment from the list to review its details.':A.tab==='bookings'?'Select a booking to see its details and available actions.':'Select a message to view the conversation.')+'</p></div>'; return; }
   const head = A.tab === 'vents'
-    ? `<h2>${esc(item.nickname)} ${badge(item.status)}</h2>${item.riskFlag ? CRISIS_NOTE : ''}<div class="am-details"><div><span>Reference</span>${esc(item.id)}</div><div><span>Language</span>${esc(item.language)}</div><div><span>Mood</span>${esc(item.mood)}</div><div><span>Wants reply</span>${item.wantsReply ? 'Yes' : 'No'}</div>${item.contact ? `<div><span>Email</span><a href="mailto:${esc(item.contact)}">${esc(item.contact)}</a></div>` : ''}<div><span>Received</span>${fmtTs(item.createdAt)}</div></div>
+    ? `<h2>${esc(item.nickname)} ${badge(item.status)}</h2>${item.riskFlag ? CRISIS_NOTE : ''}<div class="am-details"><div><span>Reference</span>${referenceHTML(item.id,'message reference')}</div><div><span>Language</span>${esc(item.language)}</div><div><span>Mood</span>${esc(item.mood)}</div><div><span>Wants reply</span>${item.wantsReply ? 'Yes' : 'No'}</div>${item.contact ? `<div><span>Email</span><a href="mailto:${esc(item.contact)}">${esc(item.contact)}</a></div>` : ''}<div><span>Received</span>${fmtTs(item.createdAt)}</div></div>
        <div class="am-actions"><button class="btn btn-ghost btn-sm" data-act="vent-completed">Mark Completed</button><button class="btn btn-ghost btn-sm" data-act="vent-delete">Delete message</button></div>`
-    : `<h2>${esc(item.name)} ${badge(item.status)}</h2>${item.riskFlag ? CRISIS_NOTE : ''}<div class="am-details">
-        <div><span>Booking ID</span>${esc(item.id)}</div><div><span>Contact</span>${item.contactType === 'email' ? `<a href="mailto:${esc(item.contact)}">${esc(item.contact)}</a>` : `<a href="https://wa.me/${esc(item.contact.replace(/\D/g, ''))}" target="_blank" rel="noopener">${esc(item.contact)}</a>`}</div>
+    : `<h2>${esc(item.name)} ${badge(item.status)}${item.testBooking===true?'<span class="badge st-new">Test booking</span>':''}</h2>${item.riskFlag ? CRISIS_NOTE : ''}<div class="am-details">
+        <div><span>Booking ID</span>${referenceHTML(item.id,'booking ID')}</div><div><span>Contact</span>${item.contactType === 'email' ? `<a href="mailto:${esc(item.contact)}">${esc(item.contact)}</a>` : `<a href="https://wa.me/${esc(item.contact.replace(/\D/g, ''))}" target="_blank" rel="noopener">${esc(item.contact)}</a>`}</div>
         <div><span>Slot</span>${fmtDate(item.date)}, ${esc(item.time)}</div><div><span>Session</span>${item.minutes} min · ${esc(item.sessionName)}</div>
         <div><span>Type</span>${item.meeting === 'inperson' ? 'In person' : 'Virtual · ' + esc(item.mode)}</div>${item.location ? `<div><span>Meet at</span>${esc(item.location)}</div>` : ''}
         <div><span>Language</span>${esc(item.language)}</div><div><span>Topic</span>${esc(item.topic)}</div>
         <div><span>Amount</span>${inr(item.pay?.amountPaid ?? item.amount)}${item.pay?.promo ? ' (' + esc(item.pay.promo) + ')' : ''}</div>
-        <div><span>Payment</span>${item.pay ? esc(METHOD_NAME[item.pay.method]) : 'Not submitted'}</div><div><span>UTR</span>${esc(item.pay?.utr || '—')}</div>
+        <div><span>Payment status</span>${paymentLabel(paymentState(item.status,!!item.pay))}</div><div><span>Session status</span>${sessionLabel(item.status)}</div><div><span>Method</span>${item.pay ? esc(METHOD_NAME[item.pay.method]) : '—'}</div><div><span>UTR / transaction ID</span>${referenceHTML(item.pay?.utr,'transaction reference')}</div>
         ${item.pay?.screenshot ? `<div><span>Screenshot</span><a href="#" data-act="shot">View</a></div>` : ''}
        </div>
        ${item.note ? `<p class="small" style="margin:0"><b>Note:</b> ${esc(item.note)}</p>` : ''}
        ${item.rescheduleRequest ? `<p class="small" style="margin:0"><b>Reschedule request:</b> ${item.rescheduleRequest === true ? 'See conversation below.' : esc(item.rescheduleRequest)}</p>` : ''}
-       <div class="am-actions"><button class="btn btn-primary btn-sm" data-act="confirmed">Mark Paid & Confirmed</button><button class="btn btn-ghost btn-sm" data-act="completed">Mark Completed</button><button class="btn btn-ghost btn-sm" data-act="resched">Rescheduled</button><button class="btn btn-ghost btn-sm" data-act="block">Block Busy Date/Hour</button></div>
+       <div class="am-actions">${needsReview(item.status,!!item.pay)?'<button class="btn btn-primary btn-sm" data-act="confirmed">Verify &amp; confirm payment</button>':''}${canComplete(item.status,!!item.pay)?'<button class="btn btn-ghost btn-sm" data-act="completed">Mark session completed</button>':''}${item.status!=='completed'?'<button class="btn btn-ghost btn-sm" data-act="resched">Reschedule</button>':''}<button class="btn btn-ghost btn-sm" data-act="block">Block Busy Date/Hour</button><button class="btn btn-ghost btn-sm" data-act="test-booking">${item.testBooking===true?'Include in revenue':'Mark as test booking'}</button></div>
        <div class="resched" id="reschedBox" hidden><input type="date" id="rsDate" min="${iso(istNow())}"><select class="inp" id="rsTime">${CONFIG.slots.map(s => `<option>${s}</option>`).join('')}</select><button class="btn btn-primary btn-sm" data-act="resched-save">Save new slot</button></div>`;
   const key = A.tab + item.id;
   if (mainKey !== key) {
@@ -511,12 +530,13 @@ function renderAdminMain() {
   }
   const box = $('#reschedBox'), wasOpen = box && !box.hidden;
   $('#amHead').innerHTML = head;
+  if (A.tab!=='vents' && isDuplicatePayment(item)) { const warning=document.createElement('p'); warning.className='risk-note'; warning.textContent='Duplicate transaction reference. Investigate before confirming.'; $('#amHead').append(warning); const confirmBtn=$('[data-act=confirmed]'); if(confirmBtn)confirmBtn.disabled=true; }
   if (wasOpen) $('#reschedBox').hidden = false;
 }
 $('#adminMain').addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return; e.preventDefault();
   const act = b.dataset.act, id = A.sel, now = Date.now();
-  const bk = A.tab === 'bookings' ? bookingRows().find(x => x.id === id) : null;
+  const bk = ['bookings','payments'].includes(A.tab) ? bookingRows().find(x => x.id === id) : null;
   try {
     if (act === 'send') {
       const txt = $('#aMsg').value.trim(); if (!txt) return;
@@ -526,18 +546,21 @@ $('#adminMain').addEventListener('click', async e => {
     } else if (act === 'vent-completed') await store.batch([['update', 'vents', id, { status: 'completed', updatedAt: now }]]);
     else if (act === 'vent-delete') { if (!confirm('Permanently delete this message?')) return; A.sel = null; await store.batch([['delete', 'vents', id], ['delete', 'threads', id]]); }
     else if (act === 'confirmed' || act === 'completed') {
-      if (act==='confirmed' && (!bk?.pay || !confirm('Confirm only after verifying the actual amount and transaction in your payment account (or cash received). Continue?'))) return toast('Verify payment before confirming.');
+      if (act==='confirmed' && isDuplicatePayment(bk)) return toast('Duplicate reference: investigate before confirming.');
+      if (act==='completed' && !canComplete(bk?.status,!!bk?.pay)) return toast('Verify the payment before completing the session.');
+      if (act==='confirmed' && (!needsReview(bk?.status,!!bk?.pay) || !confirm('Confirm only after verifying the actual amount and transaction in your payment account (or cash received). Continue?'))) return toast('Verify payment before confirming.');
       await store.batch([['update', 'bookings', id, { status: act, updatedAt: now }], ['update', 'bookingStatus', id, { status: act, updatedAt: now }]]);
       if (act === 'confirmed' && bk?.contactType === 'email') {
         const ok = await sendEmail(CONFIG.emailjs.clientTemplateId, { ...emailParams(bk), amount: inr(bk.pay?.amountPaid ?? bk.amount), to_email: bk.contact, subject: `Payment received: your SafeSpace session is confirmed · ${fmtDate(bk.date)}, ${bk.time} IST`, status_line: 'Payment received and verified. Your session is confirmed. Your call/chat/video link (or the meeting spot for in-person) will be shared before your slot.' });
         toast(ok ? 'Confirmed and email sent.' : 'Confirmed. Email not sent (EmailJS not configured).');
       } else toast(`Marked ${STATUS[act]}.`);
-    } else if (act === 'resched') { const box = $('#reschedBox'); box.hidden = !box.hidden; }
+    } else if (act === 'test-booking') { if(!bk)return; const flag=bk.testBooking!==true; if(!confirm(flag?'Mark this as a synthetic test booking? It will be excluded from revenue reports but retained in bookings and backups.':'Include this booking in revenue reports again?'))return; await store.batch([['update','bookings',id,{testBooking:flag,updatedAt:now}]]); toast(flag?'Test booking excluded from revenue.':'Booking included in revenue reports.'); } else if (act === 'resched') { if(!bk || bk.status==='completed')return; const box = $('#reschedBox'); box.hidden = !box.hidden; }
     else if (act === 'resched-save') {
-      const d = $('#rsDate').value, tm = $('#rsTime').value;
+      if(!bk || bk.status==='completed')return; const d = $('#rsDate').value, tm = $('#rsTime').value;
+      const nextStatus=bk.status; // rescheduling never changes existing payment verification status
       if (!d || d < iso(istNow()) || (d===iso(istNow()) && slotMins(tm)<istNow().getHours()*60+istNow().getMinutes()+60)) return toast('Pick a future date and time.');
       if (d === bk.date && tm === bk.time) return toast('That is the current slot.');
-      await store.batch([['delete', 'slotLocks', lockId(bk.date, bk.time)], ['delete','reservationProof',lockId(bk.date,bk.time)], ['create', 'slotLocks', lockId(d, tm), { date: d, time: tm, minutes: bk.minutes }], ['update', 'bookings', id, { date: d, time: tm, status: 'rescheduled', updatedAt: now }], ['update', 'bookingStatus', id, { date: d, time: tm, status: 'rescheduled', rescheduleRequest: false, updatedAt: now }], ['set', `threads/${id}/messages`, rid(12), { from: 'listener', text: `Your session has been moved to ${fmtDate(d)}, ${tm} IST.`, ts: now }]]);
+      await store.batch([['delete', 'slotLocks', lockId(bk.date, bk.time)], ['delete','reservationProof',lockId(bk.date,bk.time)], ['create', 'slotLocks', lockId(d, tm), { date: d, time: tm, minutes: bk.minutes }], ['update', 'bookings', id, { date: d, time: tm, status: nextStatus, updatedAt: now }], ['update', 'bookingStatus', id, { date: d, time: tm, status: nextStatus, rescheduleRequest: false, updatedAt: now }], ['set', `threads/${id}/messages`, rid(12), { from: 'listener', text: `Your session has been moved to ${fmtDate(d)}, ${tm} IST.`, ts: now }]]);
       toast('Rescheduled.');
       if (bk.contactType === 'email') sendEmail(CONFIG.emailjs.clientTemplateId, { ...emailParams({ ...bk, date: d, time: tm }), to_email: bk.contact, subject: `Your SafeSpace session was rescheduled · ${fmtDate(d)}, ${tm} IST`, status_line: 'Your session has been rescheduled to the new time below.' });
     } else if (act === 'block') { A.tab = 'slots'; A.prefillDate = bk?.date || ''; A.sel = null; mainKey = ''; A.msgUnsub?.(); A.msgUnsub = null; renderAdmin(); }
