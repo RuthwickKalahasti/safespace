@@ -1,0 +1,124 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function admin() { return request.auth != null && request.auth.uid == 'DEMO_ADMIN_UID'; }
+  function d() { return request.resource.data; }
+  function str(v,n) { return v is string && v.size() <= n; }
+  function code(v,p) { return v is string && v.matches(p + '-[A-HJ-NP-Z2-9]{26}'); }
+  function bearer(v) { return code(v,'SB') || code(v,'SS'); }
+  function date(v) { return str(v,10) && v.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}'); }
+  function time(v) { return v in ['10:00 AM','11:30 AM','2:00 PM','4:00 PM','6:30 PM','8:00 PM','9:30 PM']; }
+  function dur(v) { return v is int && v in [30,45,60,75,90,105,120]; }
+  function lang(v) { return v in ['English','Telugu','Tamil','Hindi','Kannada']; }
+  function price(v,m) { return v is int && dur(m) && v*30 == m*500; }
+  function mode(v) { return v in ['Voice Call','Text Chat','Video Call','In Person']; }
+  function current(v) { return v is int && v >= request.time.toMillis()-300000 && v <= request.time.toMillis()+300000; }
+  function consent() { return d().consent is map && d().consent.keys().hasOnly(['adult','version','at']) && d().consent.adult == true && d().consent.version == '2026-12-26' && current(d().consent.at); }
+  function changes(keys) { return d().diff(resource.data).affectedKeys().hasOnly(keys); }
+  function booking(id) { return getAfter(/databases/$(database)/documents/bookings/$(id)).data; }
+  function status(id) { return getAfter(/databases/$(database)/documents/bookingStatus/$(id)).data; }
+  function proof(id) { return getAfter(/databases/$(database)/documents/reservationProof/$(id)).data; }
+  function lockId(dt,tm) { return dt + '_' + tm.replace('[: ]',''); }
+  function lock(id) { return getAfter(/databases/$(database)/documents/slotLocks/$(id)).data; }
+  function minute(t) {
+    return t == '10:00 AM' ? 600 : t == '11:30 AM' ? 690 : t == '2:00 PM' ? 840 :
+      t == '4:00 PM' ? 960 : t == '6:30 PM' ? 1110 : t == '8:00 PM' ? 1200 : 1290;
+  }
+  function clearOf(b,t) {
+    let path = /databases/$(database)/documents/slotLocks/$(lockId(b.date,t));
+    return b.time == t || !existsAfter(path) ||
+      minute(b.time) >= minute(t) + getAfter(path).data.get('minutes',120) ||
+      minute(t) >= minute(b.time) + b.minutes;
+  }
+  function noOverlap(b) {
+    return clearOf(b,'10:00 AM') && clearOf(b,'11:30 AM') && clearOf(b,'2:00 PM') &&
+      clearOf(b,'4:00 PM') && clearOf(b,'6:30 PM') && clearOf(b,'8:00 PM') && clearOf(b,'9:30 PM');
+  }
+  function same(b,s) { return b.date == s.date && b.time == s.time && b.minutes == s.minutes && b.amount == s.amount && b.language == s.language && b.meeting == s.meeting && b.mode == s.mode; }
+
+  match /vents/{id} {
+    allow create: if code(id,'SS') && consent() && d().keys().hasOnly(['nickname','language','mood','message','wantsReply','contact','status','createdAt','consent','riskFlag'])
+      && d().status == 'new' && str(d().message,5000) && d().message.size() >= 3 && str(d().nickname,40)
+      && str(d().contact,200) && lang(d().language) && str(d().mood,40) && d().wantsReply is bool
+      && d().riskFlag is bool && current(d().createdAt);
+    allow read, update, delete: if admin();
+  }
+  match /bookings/{id} {
+    allow create: if code(id,'SB') && consent() && d().keys().hasOnly(['id','name','contact','contactType','meeting','mode','language','minutes','sessionName','amount','date','time','topic','note','location','status','createdAt','consent','riskFlag'])
+      && d().id == id && d().status == 'new' && current(d().createdAt) && str(d().name,100) && d().name.size() > 0
+      && str(d().contact,200) && d().contact.size() > 0 && d().contactType in ['email','whatsapp']
+      && str(d().note,2000) && str(d().location,200) && str(d().topic,60) && str(d().sessionName,60) && d().riskFlag is bool
+      && d().meeting in ['virtual','inperson'] && mode(d().mode) && lang(d().language) && price(d().amount,d().minutes) && date(d().date) && time(d().time)
+      && same(d(),status(id)) && proof(lockId(d().date,d().time)).bookingId == id
+      && lock(lockId(d().date,d().time)).minutes == d().minutes && noOverlap(d());
+    allow read, update, delete: if admin();
+  }
+  // Long random IDs are bearer access keys. No short legacy code is public.
+  match /bookingStatus/{id} {
+    allow get: if admin() || code(id,'SB');
+    allow list: if admin();
+    allow create: if code(id,'SB') && d().keys().hasOnly(['status','date','time','minutes','mode','meeting','language','amount','contactHash','createdAt'])
+      && d().status == 'new' && current(d().createdAt) && d().contactHash is string && d().contactHash.matches('[0-9a-f]{64}')
+      && same(booking(id),d());
+    allow update: if admin() || (code(id,'SB') && current(d().updatedAt) &&
+      ((changes(['status','updatedAt']) && resource.data.status == 'new' && d().status == 'pending'
+       && existsAfter(/databases/$(database)/documents/payments/$(id + '_PAY')))
+       || (changes(['rescheduleRequest','updatedAt']) && d().rescheduleRequest == true && resource.data.status in ['new','pending','confirmed','rescheduled'])));
+    allow delete: if admin();
+  }
+  match /payments/{id} {
+    allow create: if d().keys().hasOnly(['bookingId','method','utr','amountPaid','promo','createdAt','screenshot'])
+      && code(d().bookingId,'SB') && id == d().bookingId + '_PAY' && current(d().createdAt) &&
+      get(/databases/$(database)/documents/bookingStatus/$(d().bookingId)).data.status == 'new' &&
+      status(d().bookingId).status == 'pending' && d().method in ['upi','bank','cash'] && str(d().utr,100)
+      && ((d().method == 'cash' && d().utr == 'CASH' && booking(d().bookingId).meeting == 'inperson') ||
+          (d().method == 'upi' && d().utr.matches('^[0-9]{12}$')) ||
+          (d().method == 'bank' && d().utr.matches('^[A-Za-z0-9-]{6,100}$') && d().utr.matches('.*[0-9].*')))
+      && d().amountPaid is int && ((d().promo == '' && d().amountPaid == booking(d().bookingId).amount) ||
+       (d().promo == 'FIRST100' && d().amountPaid == booking(d().bookingId).amount-100))
+      && (!('screenshot' in d()) || (str(d().screenshot,900000) && d().screenshot.matches('data:image/jpeg;base64,.*')));
+    allow read, delete: if admin();
+  }
+  // Private proof ties a public availability lock to the same atomic booking.
+  match /reservationProof/{id} {
+    allow create: if d().keys().hasOnly(['bookingId']) && code(d().bookingId,'SB') &&
+      id == lockId(booking(d().bookingId).date,booking(d().bookingId).time) &&
+      lock(id).minutes == booking(d().bookingId).minutes;
+    allow read, update, delete: if admin();
+  }
+  match /slotLocks/{id} {
+    allow read: if true;
+    allow create: if admin() || (d().keys().hasOnly(['date','time','minutes']) && date(d().date) && time(d().time)
+      && dur(d().minutes) && id == lockId(d().date,d().time) && code(proof(id).bookingId,'SB')
+      && booking(proof(id).bookingId).minutes == d().minutes
+      && !exists(/databases/$(database)/documents/blocked/$(id))
+      && !exists(/databases/$(database)/documents/blocked/$(d().date + '_ALL')));
+    allow delete: if admin();
+  }
+  match /blocked/{id} { allow read: if true; allow write: if admin(); }
+  match /feedback/{id} {
+    allow create: if d().keys().hasOnly(['score','text','createdAt','publicationConsent']) && d().score is int
+      && d().score >= 1 && d().score <= 5 && str(d().text,600) && d().publicationConsent is bool && current(d().createdAt);
+    allow read, delete: if admin();
+  }
+  match /testimonials/{id} {
+    allow read: if admin() || resource.data.publicationConsent == true;
+    allow create, update: if admin() && d().publicationConsent == true && get(/databases/$(database)/documents/feedback/$(id)).data.publicationConsent == true;
+    allow delete: if admin();
+  }
+  match /threads/{id} {
+    allow get: if admin() || bearer(id);
+    allow create: if bearer(id) && d().keys().hasOnly(['type','createdAt']) && current(d().createdAt) &&
+      ((code(id,'SS') && d().type == 'vent' && existsAfter(/databases/$(database)/documents/vents/$(id))) ||
+       (code(id,'SB') && d().type == 'booking' && existsAfter(/databases/$(database)/documents/bookings/$(id))));
+    allow list, update, delete: if admin();
+    match /messages/{m} {
+      allow read: if admin() || (bearer(id) && exists(/databases/$(database)/documents/threads/$(id)));
+      allow create: if d().keys().hasOnly(['from','text','ts']) && str(d().text,3000) && d().text.size() > 0 && current(d().ts) &&
+        exists(/databases/$(database)/documents/threads/$(id)) &&
+        ((admin() && d().from == 'listener') || (bearer(id) && d().from == 'visitor'));
+      allow delete: if admin();
+    }
+  }
+ }
+}

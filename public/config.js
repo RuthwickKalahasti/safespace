@@ -10,6 +10,6 @@ export const CONFIG = {
   slots: ['10:00 AM', '11:30 AM', '2:00 PM', '4:00 PM', '6:30 PM', '8:00 PM', '9:30 PM'],
   bookingWindowDays: 60, closedWeekdays: [],
   firebase: { apiKey: 'YOUR_API_KEY', authDomain: '', projectId: '', storageBucket: '', messagingSenderId: '', appId: '' },
-  appCheckSiteKey: '',
+  appCheckSiteKey: '', appCheckProvider: 'enterprise',
   emailjs: { publicKey: '', serviceId: '', clientTemplateId: '', ownerTemplateId: '' }
 };

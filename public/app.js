@@ -30,6 +30,13 @@ const badge = s => `<span class="badge st-${esc(s)}">${esc(STATUS[s] || s)}</spa
 const SCORE_EMOJI = ['😞', '😕', '😐', '🙂', '😊'];
 
 function toast(msg, ms = 3200) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms); }
+function submissionError(err,fallback) {
+  const code=String(err?.code||'').split('/').pop();
+  if(code==='resource-exhausted')return 'Too many attempts. Please wait before trying again.';
+  if(code==='unauthenticated'||code==='permission-denied')return 'Security verification failed. Refresh this page and try again.';
+  if(code==='unavailable'||code==='deadline-exceeded'||code==='internal')return 'Service temporarily unavailable. Please try again later.';
+  return fallback;
+}
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Copied: ' + text); } catch { toast('Copy failed, please select and copy manually'); } }
 document.addEventListener('click', e => { const b = e.target.closest('[data-copy-from]'); if (b) copy($('#' + b.dataset.copyFrom).textContent.trim()); });
 
@@ -154,9 +161,9 @@ $('#ventForm').onsubmit = async e => {
   const data = { nickname: $('#ventNick').value.trim().slice(0, 40) || 'Anonymous', language: vent.language, mood: vent.mood || 'Unspecified', message: msg.slice(0, 5000), wantsReply: $('#ventReply').checked, contact, status: 'new', createdAt: now, consent: consentRecord(), riskFlag: hasRisk(msg) };
   const btn = $('#ventSend'); btn.disabled = true;
   try {
-    await store.batch([['set', 'vents', code, data], ['set', 'threads', code, { type: 'vent', createdAt: now }]]);
+    await store.submit('vent', {id:code,nickname:data.nickname,language:data.language,mood:data.mood,message:data.message,wantsReply:data.wantsReply,contact:data.contact,consent:{adult:true,version:data.consent.version},riskFlag:data.riskFlag}, [['set', 'vents', code, data], ['set', 'threads', code, { type: 'vent', createdAt: now }]]);
     $('#ventCode').textContent = code; $('#ventForm').hidden = true; $('#ventDone').hidden = false;
-  } catch (err) { console.error(err); toast('Could not send right now. Please try again in a moment.'); }
+  } catch (err) { console.error(err); toast(submissionError(err,'Could not send right now. Please try again in a moment.')); }
   finally { btn.disabled = false; }
 };
 $('#ventAgain').onclick = () => { $('#ventForm').reset(); $('#ventCount').textContent = '0 / 5000'; $('#ventContactWrap').hidden = true; $('#ventForm').hidden = false; $('#ventDone').hidden = true; };
@@ -264,7 +271,7 @@ $('#proceedBtn').onclick = async () => {
   const booking = { id, name, contact, contactType: isEmail(contact) ? 'email' : 'whatsapp', meeting: B.meeting, mode: B.meeting === 'inperson' ? 'In Person' : B.mode, language: B.language, minutes: B.minutes, sessionName: durName(B.minutes), amount, date: B.date, time: B.time, topic: B.topic || 'General Life', note, location: B.meeting === 'inperson' ? loc : '', status: 'new', createdAt: now, consent: consentRecord(), riskFlag: hasRisk(note) };
   const status = { status: 'new', date: B.date, time: B.time, minutes: B.minutes, mode: booking.mode, meeting: B.meeting, language: B.language, amount, contactHash: await sha(id + ':' + contact), createdAt: now };
   try {
-    await store.batch([['create', 'slotLocks', lockId(B.date, B.time), { date: B.date, time: B.time, minutes: B.minutes }], ['create', 'reservationProof', lockId(B.date,B.time), {bookingId:id}], ['set', 'bookings', id, booking], ['set', 'bookingStatus', id, status], ['set', 'threads', id, { type: 'booking', createdAt: now }]]);
+    await store.submit('booking', {id,name,contact,meeting:booking.meeting,mode:booking.mode,language:booking.language,minutes:booking.minutes,sessionName:booking.sessionName,date:booking.date,time:booking.time,topic:booking.topic,note,location:booking.location,consent:{adult:true,version:booking.consent.version},riskFlag:booking.riskFlag}, [['create', 'slotLocks', lockId(B.date, B.time), { date: B.date, time: B.time, minutes: B.minutes }], ['create', 'reservationProof', lockId(B.date,B.time), {bookingId:id}], ['set', 'bookings', id, booking], ['set', 'bookingStatus', id, status], ['set', 'threads', id, { type: 'booking', createdAt: now }]]);
     sessionStorage.setItem('ss_booking', JSON.stringify({...booking, note:'', location:'', contact:''}));
     P.method='upi'; P.discount = 0; P.promo = ''; P.shot = ''; $('#utrInput').value=''; $('#shotInput').value=''; $('#shotPreview').hidden=true; $('#dropText').textContent='Optional: drop or tap to add a payment screenshot';
     sendBookingEmails(booking);
@@ -272,7 +279,7 @@ $('#proceedBtn').onclick = async () => {
     location.hash = 'pay';
   } catch (err) {
     console.error(err);
-    toast('That slot was just taken. Please pick another time.', 4500); renderSlots();
+    toast(submissionError(err,err.code==='functions/already-exists'||err.message==='already-exists'?'That slot was just taken. Please pick another time.':'Could not reserve the slot. Check the date and try again.'),4500); renderSlots();
   } finally { btn.disabled = false; btn.textContent = t('book.proceed'); }
 };
 
@@ -365,9 +372,9 @@ $('#payConfirm').onclick = async () => {
   const pay = { bookingId: b.id, method: P.method, utr: P.method === 'cash' ? 'CASH' : utr, amountPaid: total, promo: P.promo || '', createdAt: now };
   if (P.shot && P.shot.length < 900000) pay.screenshot = P.shot;
   try {
-    await store.batch([['set', 'payments', `${b.id}_PAY`, pay], ['update', 'bookingStatus', b.id, { status: 'pending', updatedAt: now }]]);
+    await store.submit('payment', {bookingId:b.id,method:pay.method,utr:pay.utr,promo:pay.promo,...(pay.screenshot?{screenshot:pay.screenshot}:{})}, [['set', 'payments', `${b.id}_PAY`, pay], ['update', 'bookingStatus', b.id, { status: 'pending', updatedAt: now }]]);
     b.paymentSubmitted = true; b.submittedAmount=total; b.submittedMethod=pay.method; sessionStorage.setItem('ss_booking', JSON.stringify(b)); renderPay();
-  } catch (err) { console.error(err); toast('Could not submit. Please try again or send it on WhatsApp.'); }
+  } catch (err) { console.error(err); toast(submissionError(err,'Could not submit. Please try again or contact the listener.')); }
   finally { P.submitting=false; btn.disabled = P.method==='cash' && b.meeting!=='inperson'; btn.textContent = t('pay.confirm'); }
 };
 
@@ -385,8 +392,8 @@ $('#checkForm').onsubmit = async e => {
     <button class="btn btn-outline btn-sm" id="reschedBtn" type="button">Request reschedule</button></div>`;
   $('#reschedBtn').onclick = async () => {
     const txt = $('#reschedText').value.trim(); if (!txt) return toast('Add a preferred date or time.');
-    try { await store.batch([['update', 'bookingStatus', id, { rescheduleRequest: true, updatedAt: Date.now() }], ['set', `threads/${id}/messages`, rid(26), { from:'visitor', text:'Reschedule request: '+txt, ts:Date.now() }]]); toast('Reschedule request sent. You will hear back soon.'); $('#checkForm').requestSubmit(); }
-    catch (err) { console.error(err); toast('Could not send the request. Please message on WhatsApp.'); }
+    try { const messageId=rid(26); await store.submit('reschedule',{id,messageId,text:txt,contact}, [['update', 'bookingStatus', id, { rescheduleRequest: true, updatedAt: Date.now() }], ['set', `threads/${id}/messages`, messageId, { from:'visitor', text:'Reschedule request: '+txt, ts:Date.now() }]]); toast('Reschedule request sent. You will hear back soon.'); $('#checkForm').requestSubmit(); }
+    catch (err) { console.error(err); toast(submissionError(err,'Could not send the request. Please contact the listener.')); }
   };
 };
 let replyUnsub = null;
@@ -408,8 +415,8 @@ $('#replyForm').onsubmit = async e => {
     const txt = $('#vMsg').value.trim(); if (!txt) return;
     if (!rateOk('reply',10,60)) return toast('Please wait before sending more replies.');
     if (!await crisisCheck(txt)) return;
-    try { await store.batch([['set', `threads/${code}/messages`, rid(12), { from: 'visitor', text: txt.slice(0, 3000), ts: Date.now() }]]); $('#vMsg').value = ''; }
-    catch (err) { console.error(err); toast('Could not send. Please try again.'); }
+    try { const messageId=rid(12); await store.submit('reply',{id:code,messageId,text:txt.slice(0,3000)}, [['set', `threads/${code}/messages`, messageId, { from: 'visitor', text: txt.slice(0, 3000), ts: Date.now() }]]); $('#vMsg').value = ''; }
+    catch (err) { console.error(err); toast(submissionError(err,'Could not send. Please try again.')); }
   };
 };
 
@@ -421,10 +428,10 @@ $('#fbSend').onclick = async () => {
   if (!rateOk('feedback',3,60)) return toast('Please wait before sending more feedback.');
   if (!fbScore) return toast('Pick how you feel, 1 to 5.');
   try {
-    await store.batch([['set', 'feedback', rid(12), { score: fbScore, publicationConsent: $('#fbPublish').checked, text: $('#fbText').value.trim().slice(0, 600), createdAt: Date.now() }]]);
+    const id=rid(12), data={score:fbScore,publicationConsent:$('#fbPublish').checked,text:$('#fbText').value.trim().slice(0,600)}; await store.submit('feedback',{id,...data},[['set','feedback',id,{...data,createdAt:Date.now()}]]);
     $('#fbText').value = ''; $('#fbPublish').checked=false; fbScore = 0; $$('button', $('#fbScale')).forEach(x => x.setAttribute('aria-checked', 'false'));
     toast('Thank you. Your feedback was received anonymously.');
-  } catch (err) { console.error(err); toast('Could not submit right now.'); }
+  } catch (err) { console.error(err); toast(submissionError(err,'Could not submit right now.')); }
 };
 
 /* ---------- admin ---------- */
