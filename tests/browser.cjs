@@ -6,6 +6,7 @@ const assert=require('node:assert/strict');
  // No external calls or live Firebase; synthetic fixture only. Serve the pinned Chart.js distribution locally.
  await context.route('**/*',async route=>{
   const url=route.request().url();
+  if(url.endsWith('/safespace/config.js')){const response=await route.fetch();return route.fulfill({response,body:(await response.text())+'\nObject.assign(CONFIG,{upiId:"long-synthetic-test-reference@example.invalid",upiMobile:"+91 0000000000",bank:{holder:"Synthetic Test",number:"00000000000000000000",ifsc:"TEST0000000",bank:"Example Bank"}});'});}
   if(url.startsWith('http://127.0.0.1:8765/'))return route.continue();
   if(url.startsWith('https://www.google.com/search?q=weather+today'))return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Neutral exit destination (test only)</title>'});
   if(url.includes('chart.js')){const fs=require('node:fs'); const chart=process.env.CHART_JS || require('node:path').join(__dirname,'node_modules/chart.js/dist/chart.umd.min.js'); if(fs.existsSync(chart))return route.fulfill({contentType:'application/javascript',path:chart});}
@@ -25,7 +26,22 @@ const assert=require('node:assert/strict');
  assert.equal(await page.evaluate(()=>[...document.querySelectorAll('#paySummary>div')].every(e=>e.scrollWidth<=e.clientWidth+1)),true);console.log('PASS checkout summary contains full booking reference');
  const stored=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('ss_booking'))); assert.equal(stored.contact,'');assert.equal(stored.note,'');
  console.log('PASS local-demo booking: duration, availability, 130-bit code, reduced session data');
- await page.locator('#utrInput').fill('SYNTHETIC123456789012345678901234567890');await page.locator('#payConfirm').click();await page.waitForSelector('#payDone:not([hidden])');console.log('PASS simulated payment submission');
+ for(const width of [320,390,768,1363]){
+  await page.setViewportSize({width,height:900});
+  assert.equal(await page.evaluate(()=>{const grid=document.querySelector('#upiLayout'),list=grid.querySelector('.copy-list');return list.clientWidth>=grid.clientWidth-1 && [...grid.querySelectorAll('.copy-row')].filter(r=>!r.hidden).every(r=>r.scrollWidth<=r.clientWidth+1) && document.documentElement.scrollWidth<=innerWidth+1}),true,'UPI reference rows fit at '+width);
+ }
+ await page.setViewportSize({width:390,height:844});
+ await page.locator('[data-copy-from=cpUpi]').click();assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'long-synthetic-test-reference@example.invalid');
+ console.log('PASS no-QR UPI full-width layout at four viewports and exact copy');
+ await page.locator('#payTabs [data-pay="bank"]').click();await page.locator('#utrInput').fill('INVALIDBANK');await page.locator('#payConfirm').click();assert.equal(await page.locator('#utrError').isVisible(),true);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+ await page.locator('#payTabs [data-pay="cash"]').click();assert.equal(await page.locator('#payConfirm').isDisabled(),true);
+ await page.locator('#payTabs [data-pay="upi"]').click();
+ for(const bad of ['ABCDEFGHIJKL','123456','1234567890123']){await page.locator('#utrInput').fill(bad);await page.locator('#payConfirm').click();assert.equal(await page.locator('#utrError').isVisible(),true);assert.equal(await page.locator('#payDone').isVisible(),false);}
+ assert.match(await page.locator('#payConfirm').innerText(),/Submit Payment for Verification/);
+ console.log('PASS rejects wrong UPI references, bank letters-only and virtual cash');
+ await page.locator('#utrInput').fill('123456789012');await page.locator('#payConfirm').click();await page.waitForSelector('#payDone:not([hidden])');console.log('PASS simulated payment submission');
+ await page.reload();await page.waitForSelector('#payDone:not([hidden])');assert.equal(await page.locator('#promoCard').isVisible(),false);assert.equal(await page.locator('#payTabs').isVisible(),false);assert.match(await page.locator('#payDoneNote').innerText(),/not confirmed/); console.log('PASS pending-not-paid checkout reload and controls locked');
  await page.goto(url('safespace/#check'));await page.locator('#chkId').fill(code);await page.locator('#chkContact').fill('synthetic-very-long-contact-for-layout-testing@example.invalid');await page.locator('#checkForm button').click();await page.waitForSelector('#chkResult .status-card');assert.match(await page.locator('#chkResult').innerText(),/Pending Verification/);
  console.log('PASS local-demo booking lookup');
  await page.locator('#reschedText').fill('Synthetic reschedule request');await page.locator('#reschedBtn').click();await page.waitForFunction(()=>document.querySelector('#chkResult').textContent.includes('Reschedule requested'));console.log('PASS reschedule request');
@@ -34,7 +50,7 @@ const assert=require('node:assert/strict');
  await page.locator('[data-admin-tab="payments"]').click(); assert.equal(await page.locator('#adminTabs [data-atab="payments"]').getAttribute('aria-selected'),'true'); console.log('PASS dedicated payment review queue');
  await page.locator('#adminSearch').fill('no match'); assert.equal(await page.locator('#inbox [data-sel]').count(),0);
  await page.locator('#adminSearch').fill(code); assert.equal(await page.locator('#inbox [data-sel]').count(),1);
- await page.locator('#adminSearch').fill('SYNTHETIC123456789012345678901234567890'); assert.equal(await page.locator('#inbox [data-sel]').count(),1);
+ await page.locator('#adminSearch').fill('123456789012'); assert.equal(await page.locator('#inbox [data-sel]').count(),1);
  await page.locator('#inbox [data-sel]').first().click(); console.log('PASS admin search by full booking ID and UTR');
  const ref=page.locator('#amHead .ref-details').first();assert.ok((await ref.locator('summary').innerText()).includes('…'));
  await ref.locator('summary').click();assert.equal(await ref.locator('code').innerText(),code);
@@ -43,8 +59,8 @@ const assert=require('node:assert/strict');
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  console.log('PASS compact ID expansion, exact copy and mobile detail containment');
  const utrRef=page.locator('#amHead .ref-details').nth(1);await utrRef.locator('summary').click();
- assert.equal(await utrRef.locator('code').innerText(),'SYNTHETIC123456789012345678901234567890');
- await utrRef.locator('button').click();assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'SYNTHETIC123456789012345678901234567890');
+ assert.equal(await utrRef.locator('code').innerText(),'123456789012');
+ await utrRef.locator('button').click();assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'123456789012');
  for(const width of [390,1363]){await page.setViewportSize({width,height:844});assert.equal(await page.evaluate(()=>[...document.querySelectorAll('.am-details>div')].every(e=>e.scrollWidth<=e.clientWidth+1)),true);const overlap=await page.evaluate(()=>{const a=document.querySelector('#adminQuickExit').getBoundingClientRect(),b=document.querySelector('#adminOut').getBoundingClientRect();return a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top});assert.equal(overlap,false);}
  await page.setViewportSize({width:390,height:844});console.log('PASS long UTR and contact containment at desktop and mobile widths; separate exit and sign-out');
  page.once('dialog',d=>d.accept()); await page.locator('[data-act="confirmed"]').click();

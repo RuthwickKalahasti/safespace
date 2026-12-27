@@ -123,6 +123,14 @@ function unavailableStore() {
 }
 
 // The browser lock is a convenience layer, not a replacement for backend authorization.
+// Format checks only: they do not prove that any money was received.
+export function validPaymentReference(method, value, meeting) {
+  const ref=String(value??'').trim();
+  if(method==='cash')return meeting==='inperson' && ref==='CASH';
+  if(method==='upi')return /^[0-9]{12}$/.test(ref);
+  if(method==='bank')return /^[A-Za-z0-9-]{6,100}$/.test(ref) && /[0-9]/.test(ref);
+  return false;
+}
 export const ADMIN_IDLE_MS = 15 * 60 * 1000;
 export const paymentRefKey = p => (!p || p.method === 'cash') ? '' : String(p.utr || '').normalize('NFKC').replace(/\s+/g,'').toUpperCase();
 function withAdminSession(raw) {

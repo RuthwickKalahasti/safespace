@@ -51,3 +51,13 @@ assert.equal(adminUI.isReportablePaid({status:'completed',testBooking:true}),fal
 assert.equal(adminUI.isReportablePaid({status:'confirmed'}),true);
 assert.equal(adminUI.matchesBooking({pay:{utr:'ABCD123'}},'abcd'),true);
 console.log('PASS: compact reference escaping, payment states and test reporting policy');
+
+const {validPaymentReference}=await import('data:text/javascript;base64,'+Buffer.from(storeCode).toString('base64'));
+assert.equal(validPaymentReference('upi','123456789012','virtual'),true);
+assert.equal(validPaymentReference('upi','ABCDEFGHIJKL','virtual'),false);
+assert.equal(validPaymentReference('upi','1234567890123','virtual'),false);
+assert.equal(validPaymentReference('bank','TESTBANK202612270000001','virtual'),true);
+assert.equal(validPaymentReference('bank','BANKONLY','virtual'),false);
+assert.equal(validPaymentReference('cash','CASH','virtual'),false);
+assert.equal(validPaymentReference('cash','CASH','inperson'),true);
+console.log('PASS method-specific payment references');

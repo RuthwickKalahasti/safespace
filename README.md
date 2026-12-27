@@ -36,3 +36,10 @@ Server-side abuse prevention and App Check; verified customer identity; payment 
 - Rescheduling preserves the recorded payment state. Legacy "rescheduled" bookings with a payment submission require manual re-verification before completion; no historical data is migrated.
 - An administrator can explicitly mark a booking as a test (reversible). The private `bookings.testBooking` flag excludes it from recorded revenue and income CSV; booking counts, booking export and encrypted backups retain it. No records are automatically classified. Reconcile reports against actual receipts; this is not a payment gateway.
 - No changes to Firebase project configuration or rules. Keep existing production configuration. Preview hosting can share the production database; do not use real customer data for testing.
+
+### v1.2.2 — customer payment layout and reference validation
+
+- Payment recipient rows fill the available width without a QR image; with a QR image the layout adapts to narrow screens. Full checkout ID has its own copy row.
+- New submissions require the 12-digit UPI RRN (not an app-specific ID), or a bank reference using 6–100 letters/digits/hyphens with at least one digit. Cash is in-person only. These checks are enforced in both client and Firestore creation rules, and do not verify actual receipt of funds.
+- Existing payment records are untouched and remain visible. Submitted bookings retain the submitted amount and method locally and hide payment-changing controls. New submissions stay pending manual review.
+- Production deployment must preserve the real Firebase configuration and admin UID. The sanitized repository includes demo configuration and demo rules; do not overwrite production config or rules with those files. Apply only the reference-validation clause to the existing production rules before deploying hosting and rules.

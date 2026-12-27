@@ -1,7 +1,7 @@
 import { CONFIG } from './config.js';
 import { crisisCheck, hasRisk, rateOk, isBot, consentRecord } from './safety.js';
 import { STRINGS, LANGS } from './i18n.js';
-import { createStore, paymentRefKey } from './data.js';
+import { createStore, paymentRefKey, validPaymentReference } from './data.js';
 import { referenceHTML, bindReferenceCopy, paymentState, paymentLabel, sessionLabel, needsReview, canComplete, isReportablePaid, matchesBooking } from './admin-ui.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -266,7 +266,7 @@ $('#proceedBtn').onclick = async () => {
   try {
     await store.batch([['create', 'slotLocks', lockId(B.date, B.time), { date: B.date, time: B.time, minutes: B.minutes }], ['create', 'reservationProof', lockId(B.date,B.time), {bookingId:id}], ['set', 'bookings', id, booking], ['set', 'bookingStatus', id, status], ['set', 'threads', id, { type: 'booking', createdAt: now }]]);
     sessionStorage.setItem('ss_booking', JSON.stringify({...booking, note:'', location:'', contact:''}));
-    P.discount = 0; P.promo = ''; P.shot = '';
+    P.method='upi'; P.discount = 0; P.promo = ''; P.shot = ''; $('#utrInput').value=''; $('#shotInput').value=''; $('#shotPreview').hidden=true; $('#dropText').textContent='Optional: drop or tap to add a payment screenshot';
     sendBookingEmails(booking);
     B.date = ''; B.time = '';
     location.hash = 'pay';
@@ -295,35 +295,36 @@ function sendBookingEmails(b) {
 }
 
 /* ---------- payment ---------- */
-const P = { method: 'upi', discount: 0, promo: '', shot: '' };
+const P = { method: 'upi', discount: 0, promo: '', shot: '', submitting:false };
 const curBooking = () => JSON.parse(sessionStorage.getItem('ss_booking') || 'null');
-const payTotal = b => Math.max(0, b.amount - P.discount);
+const payTotal = b => b.paymentSubmitted && Number.isFinite(b.submittedAmount) ? b.submittedAmount : Math.max(0, b.amount - P.discount);
 function renderPay() {
   const b = curBooking();
   $('#payEmpty').hidden = !!b; $('#payMain').hidden = !b; if (!b) return;
   const tot = payTotal(b);
-  $('#paySummary').innerHTML = [['Session', esc(b.sessionName)], ['Duration', b.minutes + ' min'], ['Type', b.meeting === 'inperson' ? 'In Person' : esc(b.mode)], ['Language', LANG_NAMES[b.language]], ['Date & Time', `${fmtDate(b.date)}, ${esc(b.time)} IST`], ['Booking ID', `<span id="bkId">${esc(b.id)}</span> <button class="btn btn-ghost btn-sm" data-copy-from="bkId" type="button">Copy</button>`]].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('') + `<div class="amt"><span>Total</span><b>${P.discount ? `<s>${inr(b.amount)}</s>` : ''}${inr(tot)}</b></div>`;
-  $('#cpUpi').textContent = CONFIG.upiId; $('#cpMobile').textContent = CONFIG.upiMobile;
+  $('#paySummary').innerHTML = [['Session', esc(b.sessionName)], ['Duration', b.minutes + ' min'], ['Type', b.meeting === 'inperson' ? 'In Person' : esc(b.mode)], ['Language', LANG_NAMES[b.language]], ['Date & Time', `${fmtDate(b.date)}, ${esc(b.time)} IST`], ['Booking ID', `<div class="checkout-reference-value"><code id="bkId">${esc(b.id)}</code><button class="btn btn-ghost btn-sm" data-copy-from="bkId" type="button">Copy</button></div>`]].map(([k, v]) => `<div class="${k==='Booking ID'?'checkout-reference':''}"><span>${k}</span><div>${v}</div></div>`).join('') + `<div class="amt"><span>${b.paymentSubmitted?'Submitted amount':'Amount payable'}</span><b>${tot<b.amount ? `<s>${inr(b.amount)}</s>` : ''}${inr(tot)}</b></div>`;
+  $('#cpUpi').textContent = CONFIG.upiId; $('#cpMobile').textContent = CONFIG.upiMobile; $('#upiMobileRow').hidden=!CONFIG.upiMobile;
   $('#cpHolder').textContent = CONFIG.bank.holder; $('#cpAcc').textContent = CONFIG.bank.number; $('#cpIfsc').textContent = CONFIG.bank.ifsc; $('#cpBank').textContent = CONFIG.bank.bank;
   const hasBank = !!(CONFIG.bank && CONFIG.bank.number); const bt = $('#payTabs [data-pay="bank"]'); if (bt) bt.hidden = !hasBank; if (!hasBank && P.method === 'bank') P.method = 'upi';
-  $('#qrBox').hidden = !CONFIG.upiQrImage;
+  $('#qrBox').hidden = !CONFIG.upiQrImage; $('#upiLayout').classList.toggle('has-qr',!!CONFIG.upiQrImage);
   $('#qrBox').innerHTML = CONFIG.upiQrImage ? `<img src="${esc(CONFIG.upiQrImage)}" alt="UPI QR code for ${esc(CONFIG.upiId)}">` : `<span>QR code placeholder<br><small>Add your UPI QR image in config.js</small></span>`;
   $('#upiLink').href = `upi://pay?pa=${encodeURIComponent(CONFIG.upiId)}&pn=${encodeURIComponent(CONFIG.ownerName)}&am=${tot}&cu=INR&tn=${encodeURIComponent('SafeSpace-'+b.id.slice(-6))}`;
-  $('#cashNote').innerHTML = b.meeting === 'inperson' ? `Pay in cash if meeting in person: <b>${inr(tot)}</b> when we meet. Tap Confirm Payment below so your slot is held.` : `Pay in cash if meeting in person. Your booking is virtual, so please use UPI${CONFIG.bank && CONFIG.bank.number ? ' or bank transfer' : ''}.`;
-  $('#verifyCard').hidden = !!b.paymentSubmitted; $('#payDone').hidden = !b.paymentSubmitted; $('#payDoneId').textContent = b.id;
+  $('#cashNote').innerHTML = b.meeting === 'inperson' ? `Pay in cash if meeting in person: <b>${inr(tot)}</b> when we meet. Submit a cash payment request below. No payment is recorded as received until the listener collects and verifies it.` : `Pay in cash if meeting in person. Your booking is virtual, so please use UPI${CONFIG.bank && CONFIG.bank.number ? ' or bank transfer' : ''}.`;
+  $('#verifyCard').hidden = !!b.paymentSubmitted; $('#payDone').hidden = !b.paymentSubmitted; $('#payDoneId').textContent = b.id; $('#promoCard').hidden=!!b.paymentSubmitted; $('#payTabs').hidden=!!b.paymentSubmitted; $('#waBtn').hidden=!!b.paymentSubmitted; if(b.paymentSubmitted && b.submittedMethod)P.method=b.submittedMethod; $('#payDoneTitle').textContent=b.submittedMethod==='cash'?'Cash payment request submitted':'Submitted for verification'; $('#payDoneNote').textContent=b.submittedMethod==='cash'?'Cash is due in person. Your session remains pending until payment is verified.':'Your session is not confirmed until the listener verifies payment.';
   setPayMethod(P.method);
 }
 function setPayMethod(m) {
   P.method = m; const b = curBooking();
   $$('#payTabs [data-pay]').forEach(x => x.setAttribute('aria-selected', x.dataset.pay === m));
-  $$('[data-paypanel]').forEach(p => p.hidden = p.dataset.paypanel !== m);
+  $$('[data-paypanel]').forEach(p => p.hidden = !!b?.paymentSubmitted || p.dataset.paypanel !== m);
   $('#utrWrap').hidden = m === 'cash'; $('#dropZone').hidden = m === 'cash';
-  $('#payConfirm').disabled = m === 'cash' && b?.meeting !== 'inperson';
+  const input=$('#utrInput'); input.inputMode=m==='upi'?'numeric':'text'; input.maxLength=100; input.placeholder=m==='upi'?'12-digit UPI reference':'Bank UTR / reference'; $('#utrLabel').textContent=m==='upi'?'UPI reference (RRN)':'Bank transfer reference (UTR)'; $('#utrHelp').textContent=m==='upi'?'Use the 12-digit bank reference shown on your UPI payment receipt, not the app-specific transaction ID.':'Use the bank reference from your receipt (letters, digits or hyphens, including at least one digit).'; $('#payVerifyHint').textContent=m==='cash'?'Cash is due in person. Submitting this request is not confirmation of payment.':'Your booking remains pending until the listener checks the actual payment.'; clearUtrError();
+  $('#payConfirm').disabled = P.submitting || (m === 'cash' && b?.meeting !== 'inperson');
   updateWa();
 }
-$('#payTabs').onclick = e => { const b = e.target.closest('[data-pay]'); if (b) setPayMethod(b.dataset.pay); };
+$('#payTabs').onclick = e => { const b = e.target.closest('[data-pay]'); if (b && !b.hidden && !P.submitting && !curBooking()?.paymentSubmitted) { if(P.method!==b.dataset.pay){$('#utrInput').value=''; P.shot=''; $('#shotInput').value=''; $('#shotPreview').hidden=true; $('#dropText').textContent='Optional: drop or tap to add a payment screenshot';} setPayMethod(b.dataset.pay); } };
 $('#promoApply').onclick = () => {
-  const code = $('#promoInput').value.trim().toUpperCase(), off = Object.hasOwn(CONFIG.promoCodes,code) ? CONFIG.promoCodes[code] : 0;
+  if(P.submitting || curBooking()?.paymentSubmitted)return; const code = $('#promoInput').value.trim().toUpperCase(), off = Object.hasOwn(CONFIG.promoCodes,code) ? CONFIG.promoCodes[code] : 0;
   if (off) { P.discount = off; P.promo = code; $('#promoMsg').textContent = `${code} applied: ${inr(off)} off.`; }
   else { P.discount = 0; P.promo = ''; $('#promoMsg').textContent = code ? 'That code is not valid.' : ''; }
   renderPay();
@@ -334,7 +335,9 @@ function updateWa() {
   const msg = `Hi ${CONFIG.ownerName}, sharing my SafeSpace payment details.\n\nBooking ID: ${b.id}\nName: ${b.name}\nLanguage: ${b.language}\nType: ${b.meeting === 'inperson' ? 'In person' : b.mode}\nSlot: ${fmtDate(b.date)}, ${b.time} IST (${b.minutes} min)\nAmount: ${inr(payTotal(b))}${P.promo ? ` (promo ${P.promo})` : ''}\nPayment method: ${METHOD_NAME[P.method]}\nUTR: ${$('#utrInput').value.trim() || '—'}\n\n(Attaching screenshot)`;
   $('#waBtn').href = `https://wa.me/${CONFIG.whatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(msg)}`;
 }
-$('#utrInput').oninput = updateWa;
+function clearUtrError(){const el=$('#utrInput');el.classList.remove('invalid');el.removeAttribute('aria-invalid');$('#utrError').hidden=true;$('#utrError').textContent='';}
+function showUtrError(msg){const el=$('#utrInput');el.classList.add('invalid');el.setAttribute('aria-invalid','true');$('#utrError').textContent=msg;$('#utrError').hidden=false;el.focus();}
+$('#utrInput').oninput = () => {clearUtrError();updateWa();};
 function compressImage(file) {
   return new Promise((res, rej) => {
     const img = new Image(), url = URL.createObjectURL(file);
@@ -353,19 +356,19 @@ const dz = $('#dropZone');
 ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
 dz.addEventListener('drop', e => handleShot(e.dataTransfer.files[0]));
 $('#payConfirm').onclick = async () => {
-  const b = curBooking(); if (!b || b.paymentSubmitted || (P.method==='cash' && b.meeting!=='inperson')) return;
-  const utr = $('#utrInput').value.trim();
-  if (P.method !== 'cash' && utr.length < 6) { $('#utrInput').classList.add('invalid'); return toast('Enter the UTR / transaction ID from your payment app.'); }
-  $('#utrInput').classList.remove('invalid');
+  const b = curBooking(); if (!b || b.paymentSubmitted || P.submitting || (P.method==='cash' && b.meeting!=='inperson')) return;
+  const utr = P.method==='cash'?'CASH':$('#utrInput').value.trim();
+  if (!validPaymentReference(P.method,utr,b.meeting)) return showUtrError(P.method==='upi'?'Enter the 12-digit UPI bank reference (RRN).':'Enter a valid bank reference, including at least one digit.');
+  clearUtrError(); P.submitting=true;
   const btn = $('#payConfirm'); btn.disabled = true; btn.textContent = 'Submitting…';
   const now = Date.now(), total = payTotal(b);
   const pay = { bookingId: b.id, method: P.method, utr: P.method === 'cash' ? 'CASH' : utr, amountPaid: total, promo: P.promo || '', createdAt: now };
   if (P.shot && P.shot.length < 900000) pay.screenshot = P.shot;
   try {
     await store.batch([['set', 'payments', `${b.id}_PAY`, pay], ['update', 'bookingStatus', b.id, { status: 'pending', updatedAt: now }]]);
-    b.paymentSubmitted = true; sessionStorage.setItem('ss_booking', JSON.stringify(b)); renderPay();
+    b.paymentSubmitted = true; b.submittedAmount=total; b.submittedMethod=pay.method; sessionStorage.setItem('ss_booking', JSON.stringify(b)); renderPay();
   } catch (err) { console.error(err); toast('Could not submit. Please try again or send it on WhatsApp.'); }
-  finally { btn.disabled = false; btn.textContent = t('pay.confirm'); }
+  finally { P.submitting=false; btn.disabled = P.method==='cash' && b.meeting!=='inperson'; btn.textContent = t('pay.confirm'); }
 };
 
 /* ---------- check booking & replies ---------- */
