@@ -1,0 +1,44 @@
+name: SafeSpace isolated regression
+on:
+  push:
+    branches: ["release/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install pinned test dependencies
+        run: npm --prefix tests install --no-audit --no-fund
+      - name: Source and backup checks
+        run: npm --prefix tests run smoke
+      - name: Firestore emulator rules
+        run: npx --yes firebase-tools@13.35.1 emulators:exec --only firestore --project demo-aki-staging "npm --prefix tests test"
+      - name: Install Chromium
+        run: npx --prefix tests playwright install --with-deps chromium
+      - name: Start isolated demo and run browser regression
+        run: |
+          mkdir -p "$RUNNER_TEMP/safespace-demo/safespace"
+          cp -a public/. "$RUNNER_TEMP/safespace-demo/safespace/"
+          python -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/safespace-demo" &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in {1..15}; do
+            curl -fsS http://127.0.0.1:8765/safespace/ >/dev/null && break
+            sleep 1
+          done
+          npm --prefix tests run browser
