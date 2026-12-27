@@ -4,13 +4,13 @@
 export async function createStore(cfg) {
   const fb = cfg.firebase || {};
   if (fb.apiKey && !fb.apiKey.startsWith('YOUR')) {
-    try { return await firebaseStore(fb, cfg.appCheckSiteKey); }
-    catch (e) { console.error('Firebase init failed, falling back to demo mode', e); }
+    try { return await firebaseStore(fb, cfg.appCheckSiteKey, cfg.slots); }
+    catch (e) { console.error('Firebase init failed', e.code || e.name); return unavailableStore(); }
   }
-  return localStore();
+  return cfg.demoMode === true ? localStore() : unavailableStore();
 }
 
-async function firebaseStore(fbConfig, appCheckKey) {
+async function firebaseStore(fbConfig, appCheckKey, slots = []) {
   const V = '10.12.2', base = `https://www.gstatic.com/firebasejs/${V}/`;
   const [appMod, fs, au] = await Promise.all([
     import(base + 'firebase-app.js'), import(base + 'firebase-firestore.js'), import(base + 'firebase-auth.js')
@@ -23,11 +23,37 @@ async function firebaseStore(fbConfig, appCheckKey) {
   }
   const db = fs.getFirestore(app);
   const auth = au.getAuth(app);
+  await au.setPersistence(auth, au.browserSessionPersistence);
   const ref = (c, id) => fs.doc(db, c, id);
   const rows = snap => snap.docs.map(d => ({ id: d.id, ...d.data() }));
   return {
-    live: true,
+    live: true, available: true,
     async batch(ops) {
+      const locks = ops.filter(o => o[0] === 'create' && o[1] === 'slotLocks');
+      if (locks.length) {
+        await fs.runTransaction(db, async tx => {
+          const deleted = new Set(ops.filter(o => o[0] === 'delete' && o[1] === 'slotLocks').map(o => o[2]));
+          for (const [, , id, lock] of locks) {
+            const key = t => lock.date + '_' + t.replace(/[: ]/g, '');
+            const mins = t => { const [,h,m,ap] = t.match(/(\d+):(\d+)\s*(AM|PM)/i); return (+h%12 + (ap.toUpperCase()==='PM'?12:0))*60 + +m; };
+            const start = mins(lock.time), duration = lock.minutes;
+            const snaps = await Promise.all(slots.map(async t => [t, await tx.get(ref('slotLocks',key(t))), await tx.get(ref('blocked',key(t)))]));
+            const day = await tx.get(ref('blocked',key('ALL')));
+            if (day.exists()) throw new Error('already-exists');
+            for (const [t,s,b] of snaps) {
+              const prior = mins(t);
+              if (s.exists() && !deleted.has(key(t)) && start < prior + (s.data().minutes || 120) && prior < start + duration) throw new Error('already-exists');
+              if (b.exists() && start < prior+30 && prior < start+duration) throw new Error('already-exists');
+            }
+          }
+          for (const [op,c,id,data] of ops) {
+            if (op==='delete') tx.delete(ref(c,id));
+            else if (op==='update') tx.update(ref(c,id),data);
+            else tx.set(ref(c,id),data);
+          }
+        });
+        return;
+      }
       const b = fs.writeBatch(db);
       for (const [op, c, id, data] of ops) {
         if (op === 'delete') b.delete(ref(c, id));
@@ -38,7 +64,7 @@ async function firebaseStore(fbConfig, appCheckKey) {
     },
     async get(c, id) { const s = await fs.getDoc(ref(c, id)); return s.exists() ? { id: s.id, ...s.data() } : null; },
     async where(c, field, value) { return rows(await fs.getDocs(fs.query(fs.collection(db, c), fs.where(field, '==', value)))); },
-    listen(c, cb) { return fs.onSnapshot(fs.collection(db, c), s => cb(rows(s)), err => cb(null, err)); },
+    listen(c, cb, filter) { const col=fs.collection(db,c); return fs.onSnapshot(filter ? fs.query(col, fs.where(filter.field,'==',filter.value)) : col, s => cb(rows(s)), err => cb(null, err)); },
     signIn: (e, p) => au.signInWithEmailAndPassword(auth, e, p),
     signOut: () => au.signOut(auth),
     onAuth: cb => au.onAuthStateChanged(auth, cb)
@@ -59,7 +85,7 @@ function localStore() {
   let user = JSON.parse(sessionStorage.getItem('ss_demo_user') || 'null');
   const authSubs = new Set();
   return {
-    live: false,
+    live: false, available: true,
     async batch(ops) {
       const d = load();
       for (const [op, c, id] of ops) if (op === 'create' && d[c]?.[id]) throw new Error('already-exists');
@@ -87,4 +113,11 @@ function localStore() {
     async signOut() { user = null; sessionStorage.removeItem('ss_demo_user'); authSubs.forEach(cb => cb(null)); },
     onAuth(cb) { authSubs.add(cb); cb(user); return () => authSubs.delete(cb); }
   };
+}
+
+function unavailableStore() {
+  const fail = async () => { throw new Error('Service unavailable'); };
+  return { live:false, available:false, batch:fail, get:fail, where:fail, signIn:fail, signOut:fail,
+    listen(c,cb){ queueMicrotask(()=>cb([],new Error('Service unavailable'))); return ()=>{}; },
+    onAuth(cb){ cb(null); return ()=>{}; } };
 }

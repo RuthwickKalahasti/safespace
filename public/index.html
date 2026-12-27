@@ -66,8 +66,8 @@
     <h2 data-i18n="how.title">How it works</h2>
     <div class="grid-3">
       <article class="card step"><span class="step-n">1</span><p data-i18n="how.s1">Choose Text, Voice, or Video & your preferred language</p></article>
-      <article class="card step"><span class="step-n">2</span><p data-i18n="how.s2">Share at your pace — completely anonymous or with your name</p></article>
-      <article class="card step"><span class="step-n">3</span><p data-i18n="how.s3">Leave feeling heard, lighter, and supported</p></article>
+      <article class="card step"><span class="step-n">2</span><p data-i18n="how.s2">Share at your pace — use an alias or your name</p></article>
+      <article class="card step"><span class="step-n">3</span><p data-i18n="how.s3">You can share at your own pace and decide what helps</p></article>
     </div>
   </div>
 
@@ -115,7 +115,7 @@
   <div class="card pad-lg" id="panelVent" role="tabpanel">
     <form id="ventForm" novalidate>
       <h1 class="h2" data-i18n="share.title">Say what's on your mind</h1>
-      <p class="muted">No account needed. Use any name, or none.</p>
+      <p class="muted">No account needed. Use any name, or none. Messages are not monitored continuously; do not wait for a reply in an emergency.</p>
       <label class="field"><span>Nickname <em>(optional)</em></span><input id="ventNick" maxlength="40" placeholder="Anonymous" autocomplete="off"></label>
       <div class="field"><span>Preferred language</span><div class="pills" id="ventLang"></div></div>
       <div class="field"><span>How are you feeling?</span><div class="pills" id="ventMood"></div></div>
@@ -125,7 +125,7 @@
       <label class="consent"><input type="checkbox" id="ventConsent"><span>I'm 18 or older. I've read the <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a> and <a href="terms.html" target="_blank" rel="noopener">Terms</a>, and I understand SafeSpace is peer support, not therapy or emergency care.</span></label>
       <input class="hp" id="ventHp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
       <button class="btn btn-primary btn-block" id="ventSend" type="submit" data-i18n="share.send">Send Privately</button>
-      <p class="muted small center">A unique Reference Code is generated when you send. Keep it to read replies.</p>
+      <p class="muted small center">Your private reference code is your access key. Keep it safe and do not share it.</p>
     </form>
     <div class="done" id="ventDone" hidden>
       <div class="done-icon">🌿</div>
@@ -284,7 +284,10 @@
     <div class="admin-head">
       <h1 class="h2">Listener Inbox</h1>
       <span class="live" id="liveBadge"><i></i>Connecting…</span>
-      <button class="btn btn-ghost btn-sm" id="adminOut" type="button">Sign out</button>
+      <div class="admin-actions">
+        <a class="btn btn-outline btn-sm" href="admin-payouts.html">Payouts, income &amp; backups</a>
+        <button class="btn btn-ghost btn-sm" id="adminOut" type="button">Sign out</button>
+      </div>
     </div>
     <div class="admin-grid">
       <aside class="card admin-side">
@@ -307,7 +310,7 @@
   <div class="about-grid">
     <article class="card pad-lg">
       <h1 class="h2" data-i18n="about.title">Who You'll Talk To</h1>
-      <p>Hi, I'm <b class="owner-name"></b>. I started SafeSpace because I know how heavy it feels when there is nobody to just listen, without advice you didn't ask for and without judgment. <em>(Replace this with your own story.)</em></p>
+      <p>Hi, I'm <b class="owner-name"></b>. I started SafeSpace because I know how heavy it feels when there is nobody to just listen, without advice you didn't ask for and without judgment. I offer peer listening, not clinical care. You choose what to share and whether to continue.</p>
       <h3>How I listen</h3>
       <p>I listen fully, reflect back what I hear, and let you lead. You don't need to explain or justify anything.</p>
       <h3>Languages I speak</h3>
@@ -342,7 +345,7 @@
     <div class="card pad-lg" id="check">
       <h2 class="h3" data-i18n="nav.check">Check Booking</h2>
       <form id="checkForm">
-        <label class="field"><span>Booking ID</span><input id="chkId" placeholder="SB-XXXXXXXX" maxlength="20" autocomplete="off" required></label>
+        <label class="field"><span>Booking ID</span><input id="chkId" placeholder="SB-… (private booking code)" maxlength="40" autocomplete="off" required></label>
         <label class="field"><span>Email or phone used while booking</span><input id="chkContact" maxlength="200" required></label>
         <button class="btn btn-primary" type="submit" data-i18n="check.btn">Check Status</button>
       </form>
@@ -351,7 +354,7 @@
     <div class="card pad-lg">
       <h2 class="h3">View replies</h2>
       <form id="replyForm">
-        <label class="field"><span>Reference Code or Booking ID</span><input id="replyCode" placeholder="SS-XXXXXX" maxlength="20" autocomplete="off" required></label>
+        <label class="field"><span>Reference Code or Booking ID</span><input id="replyCode" placeholder="SS-… or SB-…" maxlength="40" autocomplete="off" required></label>
         <button class="btn btn-outline" type="submit">Open conversation</button>
       </form>
       <div id="replyThread"></div>
@@ -360,10 +363,10 @@
 
   <div class="card pad-lg section narrow-card" id="feedback">
     <h2 class="h3" data-i18n="fb.title">How do you feel now?</h2>
-    <p class="muted small">Anonymous. Optional words may appear as a testimonial once approved.</p>
+    <p class="muted small">Feedback is private unless you separately opt in to anonymous publication. Do not include identifying information.</p>
     <div class="emoji-row" id="fbScale" role="radiogroup" aria-label="How do you feel now, 1 to 5"></div>
     <label class="field"><span>Anything you'd like to share? <em>(optional)</em></span><textarea id="fbText" rows="3" maxlength="600"></textarea></label>
-    <button class="btn btn-primary" id="fbSend" type="button" data-i18n="fb.btn">Submit Feedback</button>
+    <label class="consent"><input type="checkbox" id="fbPublish"><span>I explicitly agree that my feedback text may be published anonymously (optional).</span></label><button class="btn btn-primary" id="fbSend" type="button" data-i18n="fb.btn">Submit Feedback</button>
   </div>
 </section>
 </main>

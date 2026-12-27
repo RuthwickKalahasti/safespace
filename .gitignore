@@ -1,1 +1,15 @@
+node_modules/
 .firebase/
+.firebase-cli/
+firebase-debug*.log
+firestore-debug*.log
+.firebaserc
+.env
+.env.*
+*.local
+*.pem
+*serviceAccount*.json
+*service-account*.json
+*backup*.json
+*.old
+*.bak

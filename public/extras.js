@@ -106,9 +106,9 @@ function scoreQuiz(e) {
   r.innerHTML = `<div class="qz-score"><b>${s}</b><span>/ ${q.max}</span></div><p class="g-big">${band}</p>
   <div class="meter"><span style="width:${(s / q.max) * 100}%"></span></div>
   ${risk ? `<div class="alert-danger"><b>You mentioned thoughts of being better off dead or hurting yourself.</b> Please talk to someone today. Tele-MANAS is free and 24×7: <a href="tel:14416">14416</a>. In an emergency call <a href="tel:112">112</a>. <a href="#crisis">More crisis help</a></div>` : ''}
-  <p class="muted">${s <= 4 ? 'Your answers suggest few symptoms right now. Keep doing what helps you.' : s <= 9 ? 'Some things are weighing on you. Talking it through often helps; so do sleep, movement and routine.' : 'Your answers suggest this is affecting your daily life. Please consider speaking with a doctor or licensed counsellor, alongside peer support.'}</p>
+  <p class="muted">${s <= 4 ? 'Your score is low, but a score cannot rule out distress. Seek professional help if you are concerned.' : s <= 9 ? 'Some things are weighing on you. Talking it through often helps; so do sleep, movement and routine.' : 'Your answers suggest this is affecting your daily life. Please consider speaking with a doctor or licensed counsellor, alongside peer support.'}</p>
   <p class="small muted">This is a screening tool, not a diagnosis. Your answers stay on this device and are not saved or sent anywhere.</p>
-  <div class="cta-row"><a class="btn btn-primary" href="#book">Talk to a listener</a><a class="btn btn-outline" href="#resources-help">Find professional help</a></div>`;
+  <div class="cta-row">${risk ? '' : '<a class="btn btn-outline" href="#share">Peer listening</a>'}<a class="btn btn-primary" href="#resources-help">Find professional help</a></div>`;
   r.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
@@ -165,7 +165,7 @@ const tel = p => 'tel:' + p.replace(/[^\d+]/g, '');
 
 /* ---------- markup ---------- */
 const TOOLS_HTML = `
-<div class="page-head"><p class="eyebrow">Self-Care Toolkit</p><h1>Small things that help, right now</h1><p class="lead muted">Free tools you can use any time, day or night. Everything here stays on your device.</p>
+<div class="page-head"><p class="eyebrow">Self-Care Toolkit</p><h1>Small things that help, right now</h1><p class="lead muted">Free tools you can use any time, day or night. Tools are device-local. Other people using this browser profile may see saved entries.</p>
 <nav class="tool-jump" aria-label="Tools"><a href="#tools-mood">😊 Mood check-in</a><a href="#tools-breathe">🌬️ Breathing</a><a href="#tools-ground">🖐️ Grounding</a><a href="#tools-sounds">🎧 Calm sounds</a><a href="#tools-check">📝 Self-check</a><a href="#tools-worry">🍃 Worry box</a><a href="#tools-jar">🫙 Gratitude jar</a></nav></div>
 <div class="card pad-lg daily"><div><p class="eyebrow">Today's affirmation</p><p class="affirm" id="affirmText"></p></div><div><p class="eyebrow">Journal prompt</p><p id="promptText"></p><a class="btn btn-outline btn-sm" href="#journal">Write about it</a></div></div>
 <section class="card pad-lg tool" id="tools-mood"><h2>How are you feeling today?</h2><p class="muted">A 10-second check-in. Over time it shows patterns you might not notice.</p>

@@ -47,13 +47,13 @@ p{margin:0 0 1em} a{color:var(--sage-600)} em{font-style:normal;color:var(--mute
 .i-sun{display:none} [data-theme="dark"] .i-sun{display:block} [data-theme="dark"] .i-moon{display:none}
 .menu-btn{display:none}
 .demo-banner{background:var(--sage-100);color:var(--text);font-size:.8rem;text-align:center;padding:4px 12px}
-@media (max-width:1180px){
+@media (max-width:1600px){
   .menu-btn{display:grid}
   .nav-links{position:absolute;top:100%;left:0;right:0;flex-direction:column;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 16px 16px;display:none}
-  .nav-links.open{display:flex}
+  .nav-links.open{display:flex;max-height:calc(100dvh - 70px);overflow-y:auto}
   .nav-links a{padding:12px}
 }
-@media (max-width:560px){.nav-cta{display:none}.lang-select{max-width:96px}}
+@media (max-width:560px){.nav-cta{display:none}.lang-select{max-width:96px}.nav-inner{gap:8px;padding-inline:12px}.nav-tools{gap:5px}}
 
 /* buttons */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:inherit;font-weight:600;font-size:.95rem;padding:12px 22px;border-radius:999px;border:1.5px solid transparent;cursor:pointer;text-decoration:none;transition:transform .15s,background .2s,box-shadow .2s;line-height:1.2}
@@ -245,7 +245,7 @@ input[type=range]{width:100%;accent-color:var(--sage)}
 
 /* admin */
 .admin-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px}.admin-head h1{margin:0}
-.admin-head .btn{margin-left:auto}
+.admin-head .admin-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:auto}.admin-head .admin-actions .btn{margin-left:0}
 .live{display:inline-flex;align-items:center;gap:6px;font-size:.8rem;font-weight:600;padding:5px 12px;border-radius:999px;background:var(--surface-2);color:var(--muted)}
 .live i{width:8px;height:8px;border-radius:50%;background:var(--muted)}
 .live.on{background:var(--sage-100);color:var(--sage-600)}.live.on i{background:var(--sage);animation:pulse 2s infinite}
@@ -398,3 +398,13 @@ body[data-screen="book"] .wa-float,body[data-screen="admin"] .wa-float,body[data
 .badge.risk{background:color-mix(in srgb,var(--danger) 16%,transparent);color:var(--danger);margin-left:6px}
 .risk-note{background:color-mix(in srgb,var(--danger) 10%,transparent);border:1px solid color-mix(in srgb,var(--danger) 35%,transparent);color:var(--text);border-radius:12px;padding:10px 14px;font-size:.88rem;margin:8px 0 12px}
 @keyframes mv-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
+
+/* Keep the compact header within narrow screen widths, including long labels. */
+@media (max-width:560px){
+  .nav-tools .nav-cta{display:none}
+  .nav-tools{min-width:0;flex:0 1 auto}
+  .nav-tools .lang-select{min-width:0;width:88px;padding-inline:6px}
+  .nav-tools .icon-btn{flex:0 0 34px;width:34px;height:34px}
+  .brand{min-width:0;flex-shrink:1;font-size:1rem;gap:5px}
+  .brand-dot{flex:0 0 18px;width:18px;height:18px}
+}

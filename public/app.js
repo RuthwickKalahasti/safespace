@@ -7,12 +7,13 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const inr = n => '₹' + Number(n).toLocaleString('en-IN');
-const rid = (n = 6) => { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; return [...crypto.getRandomValues(new Uint8Array(n))].map(x => a[x % a.length]).join(''); };
-const norm = s => s.trim().toLowerCase().replace(/[\s\-()]/g, '').replace(/^\+?91(?=\d{10}$)/, '');
+const rid = (n = 26) => { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; return [...crypto.getRandomValues(new Uint8Array(n))].map(x => a[x % a.length]).join(''); };
+const norm = s => (s.includes('@') ? s.trim().toLowerCase() : s.trim().replace(/[\s\-()]/g, '').replace(/^\+?91(?=\d{10}$)/, ''));
 async function sha(s) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(norm(s))); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); }
 const isEmail = s => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s.trim());
 const isPhone = s => /^\+?[\d\s\-()]{10,16}$/.test(s.trim()) && s.replace(/\D/g, '').length >= 10;
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const istNow = () => new Date(new Date().toLocaleString('en-US', {timeZone:'Asia/Kolkata'}));
 const fromIso = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const fmtDate = s => s ? fromIso(s).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '—';
 const fmtTs = t => new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
@@ -45,7 +46,7 @@ function seg(el, items, selected, onChange) {
 }
 
 const store = await createStore(CONFIG);
-if (!store.live) $('#demoBanner').hidden = false;
+if (!store.live) { $('#demoBanner').hidden = false; if (!store.available) $('#demoBanner').textContent = 'SafeSpace is temporarily unavailable. No bookings or messages will be saved; please try again later.'; }
 $$('.owner-name').forEach(e => e.textContent = CONFIG.ownerName);
 
 /* ---------- theme & language ---------- */
@@ -79,9 +80,10 @@ function route() {
   $$('.nav-links a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + h));
   $('#navLinks').classList.remove('open'); $('#menuBtn').setAttribute('aria-expanded', 'false');
   if (scr === 'share') setShareTab(h === 'journal' ? 'journal' : 'vent');
-  if (scr === 'book') { renderCal(); updateSummary(); }
+  if (scr === 'book') { renderCal(); if(B.date)renderSlots(); updateSummary(); }
   if (scr === 'pay') renderPay();
   if (scr === 'admin') initAdmin();
+  if (scr !== 'about') { replyUnsub?.(); replyUnsub=null; $('#replyThread').textContent=''; $('#chkResult').textContent=''; }
   if (scr !== 'home' && breath.running) toggleBreath();
   requestAnimationFrame(() => anchor ? document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth' }) : window.scrollTo(0, 0));
 }
@@ -113,18 +115,13 @@ function toggleBreath() {
 $('#breathBtn').onclick = toggleBreath;
 
 /* ---------- testimonials ---------- */
-const SAMPLE_TESTI = [
-  { before: '😣', score: 4, text: 'I finally said things out loud I had been holding for months. Felt lighter.', lang: 'English' },
-  { before: '😔', score: 5, text: 'Being able to talk in Telugu made it so much easier to open up.', lang: 'Telugu' },
-  { before: '😰', score: 4, text: 'No advice, no judgment. Just listened. That was exactly what I needed.', lang: 'Hindi' }
-];
 function renderTesti(list) {
   const real = (list || []).sort((a, b) => b.createdAt - a.createdAt).slice(0, 6);
-  const items = real.length ? real : SAMPLE_TESTI;
-  $('#testiNote').textContent = real.length ? '' : 'Illustrative examples. Real anonymous feedback appears here once published.';
-  $('#testiRow').innerHTML = items.map(x => `<article class="card testi"><div class="shift" aria-label="mood shift">${esc(x.before || '😔')} → ${SCORE_EMOJI[(x.score || 4) - 1]}</div><p>“${esc(x.text)}”</p><small>Anonymous${x.lang ? ' · ' + esc(x.lang) : ''}</small></article>`).join('');
+  const items = real.filter(x=>x.publicationConsent===true);
+  $('#testiNote').textContent = items.length ? '' : 'No published feedback yet.';
+  $('#testiRow').innerHTML = items.map(x => `<article class="card testi"><div class="shift" aria-label="feedback rating">${x.score}/5</div><p>“${esc(x.text)}”</p><small>Anonymous${x.lang ? ' · ' + esc(x.lang) : ''}</small></article>`).join('');
 }
-store.listen('testimonials', rows => renderTesti(rows));
+store.listen('testimonials', rows => renderTesti(rows), {field:'publicationConsent', value:true});
 
 /* ---------- share: vent ---------- */
 function setShareTab(tab) {
@@ -139,6 +136,7 @@ $('#ventMsg').oninput = e => $('#ventCount').textContent = `${e.target.value.len
 $('#ventReply').onchange = e => $('#ventContactWrap').hidden = !e.target.checked;
 $('#ventForm').onsubmit = async e => {
   e.preventDefault();
+  if(!store.available)return toast('Service unavailable. Please try again later.');
   const msg = $('#ventMsg').value.trim();
   if (msg.length < 3) { $('#ventMsg').classList.add('invalid'); return toast('Write a few words first. There is no wrong way to say it.'); }
   $('#ventMsg').classList.remove('invalid');
@@ -149,8 +147,8 @@ $('#ventForm').onsubmit = async e => {
   $('#ventSend').disabled = true;
   const goOn = await crisisCheck(msg); $('#ventSend').disabled = false;
   if (!goOn) return;
-  const code = 'SS-' + rid(6), now = Date.now();
-  if (isBot($('#ventHp'))) { $('#ventCode').textContent = code; $('#ventForm').hidden = true; $('#ventDone').hidden = false; return; }
+  const code = 'SS-' + rid(26), now = Date.now();
+  if (isBot($('#ventHp'))) return toast('Your request could not be submitted.');
   if (!rateOk('vent', 5, 60)) return toast('You have sent several messages in the last hour. Please wait a little before sending more.');
   const data = { nickname: $('#ventNick').value.trim().slice(0, 40) || 'Anonymous', language: vent.language, mood: vent.mood || 'Unspecified', message: msg.slice(0, 5000), wantsReply: $('#ventReply').checked, contact, status: 'new', createdAt: now, consent: consentRecord(), riskFlag: hasRisk(msg) };
   const btn = $('#ventSend'); btn.disabled = true;
@@ -189,8 +187,8 @@ function renderDur() {
   $('#durGrid').innerHTML = DURS.map(([m, n, d]) => `<button type="button" class="dur" data-m="${m}" aria-pressed="${B.minutes === m}"><span class="min">${m === 120 ? '120 min (2 hrs)' : m + ' minutes'}</span><span class="nm">${n}</span><span class="pr">${inr(price(m))}</span><span class="ds">${d}</span></button>`).join('');
   $('#durLabel').textContent = `${B.minutes} min · ${inr(price(B.minutes))}`; $('#durSlider').value = B.minutes;
 }
-$('#durGrid').onclick = e => { const b = e.target.closest('.dur'); if (!b) return; B.minutes = +b.dataset.m; renderDur(); updateSummary(); };
-$('#durSlider').oninput = e => { B.minutes = +e.target.value; renderDur(); updateSummary(); };
+$('#durGrid').onclick = e => { const b = e.target.closest('.dur'); if (!b) return; B.minutes = +b.dataset.m; renderDur(); if (B.date) { B.time=''; renderSlots(); } updateSummary(); };
+$('#durSlider').oninput = e => { B.minutes = +e.target.value; renderDur(); if (B.date) { B.time=''; renderSlots(); } updateSummary(); };
 renderDur();
 seg($('#meetSeg'), [['virtual', 'Virtual', 'book.virtual'], ['inperson', 'In Person', 'book.inperson']], 'virtual', v => {
   B.meeting = v; $('#modeWrap').hidden = v !== 'virtual'; $('#locWrap').hidden = v !== 'inperson'; updateSummary();
@@ -200,11 +198,11 @@ $('#locHint').textContent = `In-person sessions are available in ${CONFIG.inPers
 pills($('#bookLang'), LANG_KEYS, { selected: 'English', labels: LANG_NAMES, onChange: v => { B.language = v; updateSummary(); } });
 pills($('#bookTopic'), TOPICS, { onChange: v => B.topic = v });
 
-let blocked = [], calMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+let blocked = [], calMonth = new Date(istNow().getFullYear(), istNow().getMonth(), 1);
 const blockedDays = () => new Set(blocked.filter(b => b.time === 'ALL').map(b => b.date));
 store.listen('blocked', rows => { blocked = rows || []; if (document.body.dataset.screen === 'book') { renderCal(); if (B.date) renderSlots(); } });
 function renderCal() {
-  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const today = istNow(); today.setHours(0, 0, 0, 0);
   const max = new Date(today); max.setDate(max.getDate() + CONFIG.bookingWindowDays);
   const y = calMonth.getFullYear(), m = calMonth.getMonth();
   const first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
@@ -229,11 +227,12 @@ async function renderSlots() {
   const date = B.date; $('#slotHint').textContent = `Available times on ${fmtDate(date)} (IST)`;
   $('#slots').innerHTML = '<span class="muted small">Checking availability…</span>';
   let taken = [];
-  try { taken = (await store.where('slotLocks', 'date', date)).map(x => x.time); } catch (e) { console.error(e); }
+  try { taken = await store.where('slotLocks', 'date', date); } catch (e) { if (date === B.date) { B.time = ''; $('#slots').textContent = 'Availability could not be checked. Please try again.'; updateSummary(); } return; }
   if (date !== B.date) return;
   const blockedHours = blocked.filter(b => b.date === date).map(b => b.time);
-  const now = new Date(), isToday = date === iso(now), nowMins = now.getHours() * 60 + now.getMinutes() + 60;
-  const disabled = CONFIG.slots.filter(s => taken.includes(s) || blockedHours.includes(s) || (isToday && slotMins(s) < nowMins));
+  const now = istNow(), isToday = date === iso(now), nowMins = now.getHours() * 60 + now.getMinutes() + 60;
+  const disabled = CONFIG.slots.filter(s => taken.some(x => slotMins(s) < slotMins(x.time)+(x.minutes||120) && slotMins(x.time) < slotMins(s)+B.minutes) || blockedHours.includes('ALL') || blockedHours.some(t => t!=='ALL' && slotMins(s)<slotMins(t)+30 && slotMins(t)<slotMins(s)+B.minutes) || (isToday && slotMins(s) < nowMins));
+  if (disabled.includes(B.time)) { B.time = ''; updateSummary(); }
   if (disabled.length === CONFIG.slots.length) $('#slotHint').textContent = 'No times left on this date. Please choose another day.';
   pills($('#slots'), CONFIG.slots, { selected: B.time, disabled, onChange: v => { B.time = v; updateSummary(); } });
 }
@@ -243,9 +242,11 @@ function updateSummary() {
   $('#summaryTotal').textContent = inr(price(B.minutes));
 }
 $('#proceedBtn').onclick = async () => {
+  if(!store.available)return toast('Service unavailable. Please try again later.');
   const name = $('#bName').value.trim(), contact = $('#bContact').value.trim(), note = $('#bNote').value.trim(), loc = $('#bLocation').value.trim();
   const fail = (msg, el) => { toast(msg); if (el) { el.classList.add('invalid'); el.focus(); el.addEventListener('input', () => el.classList.remove('invalid'), { once: true }); } };
   if (!B.date) { fail('Please pick a date.'); return $('#calendar').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  if (B.date < iso(istNow()) || (B.date === iso(istNow()) && B.time && slotMins(B.time) < istNow().getHours()*60 + istNow().getMinutes()+60)) { B.time=''; renderSlots(); return fail('Please select a future time at least one hour ahead.'); }
   if (!B.time) { fail('Please pick a time slot.'); return $('#slots').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
   if (B.meeting === 'inperson' && !loc) return fail('Tell me roughly where you would like to meet.', $('#bLocation'));
   if (!name) return fail('Add a name or alias so I know what to call you.', $('#bName'));
@@ -255,15 +256,15 @@ $('#proceedBtn').onclick = async () => {
   $('#proceedBtn').disabled = true;
   const goOn = await crisisCheck(note); $('#proceedBtn').disabled = false;
   if (!goOn) return;
-  if (isBot($('#bHp'))) { location.hash = 'home'; return toast('Thank you. Your request was received.'); }
+  if (isBot($('#bHp'))) return toast('Your request could not be submitted.');
   if (!rateOk('booking', 3, 60)) return toast('You have made several bookings in the last hour. Please message me on WhatsApp if you need another slot.', 4500);
   const btn = $('#proceedBtn'); btn.disabled = true; btn.textContent = 'Reserving your slot…';
-  const id = 'SB-' + rid(8), now = Date.now(), amount = price(B.minutes);
+  const id = 'SB-' + rid(26), now = Date.now(), amount = price(B.minutes);
   const booking = { id, name, contact, contactType: isEmail(contact) ? 'email' : 'whatsapp', meeting: B.meeting, mode: B.meeting === 'inperson' ? 'In Person' : B.mode, language: B.language, minutes: B.minutes, sessionName: durName(B.minutes), amount, date: B.date, time: B.time, topic: B.topic || 'General Life', note, location: B.meeting === 'inperson' ? loc : '', status: 'new', createdAt: now, consent: consentRecord(), riskFlag: hasRisk(note) };
-  const status = { status: 'new', date: B.date, time: B.time, minutes: B.minutes, mode: booking.mode, meeting: B.meeting, language: B.language, amount, contactHash: await sha(contact), createdAt: now };
+  const status = { status: 'new', date: B.date, time: B.time, minutes: B.minutes, mode: booking.mode, meeting: B.meeting, language: B.language, amount, contactHash: await sha(id + ':' + contact), createdAt: now };
   try {
-    await store.batch([['create', 'slotLocks', lockId(B.date, B.time), { date: B.date, time: B.time }], ['set', 'bookings', id, booking], ['set', 'bookingStatus', id, status], ['set', 'threads', id, { type: 'booking', createdAt: now }]]);
-    sessionStorage.setItem('ss_booking', JSON.stringify(booking));
+    await store.batch([['create', 'slotLocks', lockId(B.date, B.time), { date: B.date, time: B.time, minutes: B.minutes }], ['create', 'reservationProof', lockId(B.date,B.time), {bookingId:id}], ['set', 'bookings', id, booking], ['set', 'bookingStatus', id, status], ['set', 'threads', id, { type: 'booking', createdAt: now }]]);
+    sessionStorage.setItem('ss_booking', JSON.stringify({...booking, note:'', location:'', contact:''}));
     P.discount = 0; P.promo = ''; P.shot = '';
     sendBookingEmails(booking);
     B.date = ''; B.time = '';
@@ -277,19 +278,19 @@ $('#proceedBtn').onclick = async () => {
 /* ---------- email (EmailJS) ---------- */
 async function sendEmail(templateId, params) {
   const e = CONFIG.emailjs;
-  if (!e.publicKey || !e.serviceId || !templateId) { console.info('[email not configured] would send:', params); return false; }
+  if (!e.publicKey || !e.serviceId || !templateId) { console.info('[email not configured]'); return false; }
   try {
     const r = await fetch('https://api.emailjs.com/api/v1.0/email/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service_id: e.serviceId, template_id: templateId, user_id: e.publicKey, template_params: params }) });
-    if (!r.ok) console.warn('EmailJS', r.status, await r.text()); return r.ok;
+    if (!r.ok) console.warn('EmailJS request failed', r.status); return r.ok;
   } catch (err) { console.warn('EmailJS failed', err); return false; }
 }
 function emailParams(b) {
-  return { booking_id: b.id, name: b.name, contact: b.contact, contact_type: b.contactType, meeting_type: b.meeting === 'inperson' ? 'In person' : 'Virtual', mode: b.mode, language: b.language, session: `${b.sessionName} (${b.minutes} min)`, date: fmtDate(b.date), time: b.time + ' IST', amount: inr(b.amount), topic: b.topic, note: b.note || '—', location: b.location || '—', owner_name: CONFIG.ownerName, owner_email: CONFIG.ownerEmail, site_url: location.origin, whatsapp: CONFIG.whatsappNumber };
+  return { booking_id: b.id, name: b.name, contact: b.contact, contact_type: b.contactType, meeting_type: b.meeting === 'inperson' ? 'In person' : 'Virtual', mode: b.mode, language: b.language, session: `${b.sessionName} (${b.minutes} min)`, date: fmtDate(b.date), time: b.time + ' IST', amount: inr(b.amount), topic: 'See private inbox', note: 'See private inbox', location: 'See private inbox', owner_name: CONFIG.ownerName, owner_email: CONFIG.ownerEmail, site_url: location.origin, whatsapp: CONFIG.whatsappNumber };
 }
 function sendBookingEmails(b) {
   const p = emailParams(b);
-  sendEmail(CONFIG.emailjs.ownerTemplateId, { ...p, to_email: CONFIG.ownerEmail, subject: `${b.riskFlag ? '⚠ CHECK NOTE (crisis words) · ' : ''}New session registered: ${b.name} · ${p.date}, ${b.time} · ${p.meeting_type}` });
-  if (b.contactType === 'email') sendEmail(CONFIG.emailjs.clientTemplateId, { ...p, to_email: b.contact, subject: `Your SafeSpace session is confirmed · ${p.date}, ${b.time} IST`, status_line: 'Your session is confirmed and your slot is reserved. Please complete payment using the details on the payment page; your meeting link (or the meeting spot for in-person) is shared once payment is verified.' });
+  sendEmail(CONFIG.emailjs.ownerTemplateId, { ...p, to_email: CONFIG.ownerEmail, subject: `${b.riskFlag ? '⚠ CHECK NOTE (crisis words) · ' : ''}New session registered · ${p.date}, ${b.time} · ${p.meeting_type}` });
+  if (b.contactType === 'email') sendEmail(CONFIG.emailjs.clientTemplateId, { ...p, to_email: b.contact, subject: `Your SafeSpace booking is pending payment · ${p.date}, ${b.time} IST`, status_line: 'Your slot is reserved, but your session is not confirmed yet. Please complete payment using the details on the payment page; your meeting link (or the meeting spot for in-person) is shared once payment is verified.' });
 }
 
 /* ---------- payment ---------- */
@@ -306,7 +307,7 @@ function renderPay() {
   const hasBank = !!(CONFIG.bank && CONFIG.bank.number); const bt = $('#payTabs [data-pay="bank"]'); if (bt) bt.hidden = !hasBank; if (!hasBank && P.method === 'bank') P.method = 'upi';
   $('#qrBox').hidden = !CONFIG.upiQrImage;
   $('#qrBox').innerHTML = CONFIG.upiQrImage ? `<img src="${esc(CONFIG.upiQrImage)}" alt="UPI QR code for ${esc(CONFIG.upiId)}">` : `<span>QR code placeholder<br><small>Add your UPI QR image in config.js</small></span>`;
-  $('#upiLink').href = `upi://pay?pa=${encodeURIComponent(CONFIG.upiId)}&pn=${encodeURIComponent(CONFIG.ownerName)}&am=${tot}&cu=INR&tn=${encodeURIComponent(b.id)}`;
+  $('#upiLink').href = `upi://pay?pa=${encodeURIComponent(CONFIG.upiId)}&pn=${encodeURIComponent(CONFIG.ownerName)}&am=${tot}&cu=INR&tn=${encodeURIComponent('SafeSpace-'+b.id.slice(-6))}`;
   $('#cashNote').innerHTML = b.meeting === 'inperson' ? `Pay in cash if meeting in person: <b>${inr(tot)}</b> when we meet. Tap Confirm Payment below so your slot is held.` : `Pay in cash if meeting in person. Your booking is virtual, so please use UPI${CONFIG.bank && CONFIG.bank.number ? ' or bank transfer' : ''}.`;
   $('#verifyCard').hidden = !!b.paymentSubmitted; $('#payDone').hidden = !b.paymentSubmitted; $('#payDoneId').textContent = b.id;
   setPayMethod(P.method);
@@ -321,7 +322,7 @@ function setPayMethod(m) {
 }
 $('#payTabs').onclick = e => { const b = e.target.closest('[data-pay]'); if (b) setPayMethod(b.dataset.pay); };
 $('#promoApply').onclick = () => {
-  const code = $('#promoInput').value.trim().toUpperCase(), off = CONFIG.promoCodes[code];
+  const code = $('#promoInput').value.trim().toUpperCase(), off = Object.hasOwn(CONFIG.promoCodes,code) ? CONFIG.promoCodes[code] : 0;
   if (off) { P.discount = off; P.promo = code; $('#promoMsg').textContent = `${code} applied: ${inr(off)} off.`; }
   else { P.discount = 0; P.promo = ''; $('#promoMsg').textContent = code ? 'That code is not valid.' : ''; }
   renderPay();
@@ -351,7 +352,7 @@ const dz = $('#dropZone');
 ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
 dz.addEventListener('drop', e => handleShot(e.dataTransfer.files[0]));
 $('#payConfirm').onclick = async () => {
-  const b = curBooking(); if (!b) return;
+  const b = curBooking(); if (!b || b.paymentSubmitted || (P.method==='cash' && b.meeting!=='inperson')) return;
   const utr = $('#utrInput').value.trim();
   if (P.method !== 'cash' && utr.length < 6) { $('#utrInput').classList.add('invalid'); return toast('Enter the UTR / transaction ID from your payment app.'); }
   $('#utrInput').classList.remove('invalid');
@@ -360,7 +361,7 @@ $('#payConfirm').onclick = async () => {
   const pay = { bookingId: b.id, method: P.method, utr: P.method === 'cash' ? 'CASH' : utr, amountPaid: total, promo: P.promo || '', createdAt: now };
   if (P.shot && P.shot.length < 900000) pay.screenshot = P.shot;
   try {
-    await store.batch([['set', 'payments', `${b.id}_${rid(4)}`, pay], ['update', 'bookingStatus', b.id, { status: 'pending', method: P.method, utr: pay.utr, amountPaid: total, updatedAt: now }]]);
+    await store.batch([['set', 'payments', `${b.id}_PAY`, pay], ['update', 'bookingStatus', b.id, { status: 'pending', updatedAt: now }]]);
     b.paymentSubmitted = true; sessionStorage.setItem('ss_booking', JSON.stringify(b)); renderPay();
   } catch (err) { console.error(err); toast('Could not submit. Please try again or send it on WhatsApp.'); }
   finally { btn.disabled = false; btn.textContent = t('pay.confirm'); }
@@ -370,16 +371,17 @@ $('#payConfirm').onclick = async () => {
 $('#checkForm').onsubmit = async e => {
   e.preventDefault();
   const id = $('#chkId').value.trim().toUpperCase(), contact = $('#chkContact').value.trim(), out = $('#chkResult');
+  if(!/^SB-[A-HJ-NP-Z2-9]{26}$/.test(id)){out.textContent='For your privacy, older booking IDs require listener assistance. Contact SafeSpace privately.';return;}
   out.innerHTML = '<p class="muted small">Looking up…</p>';
   let s = null; try { s = await store.get('bookingStatus', id); } catch (err) { console.error(err); }
-  if (!s || s.contactHash !== await sha(contact)) { out.innerHTML = '<div class="status-card">No booking found with those details. Check the Booking ID and the email or phone you used.</div>'; return; }
-  out.innerHTML = `<div class="status-card">${badge(s.status)}<dl><dt>Date</dt><dd>${fmtDate(s.date)}</dd><dt>Time</dt><dd>${esc(s.time)} IST</dd><dt>Session</dt><dd>${s.minutes} min · ${esc(s.mode)}</dd><dt>Language</dt><dd>${esc(LANG_NAMES[s.language] || s.language)}</dd>${s.utr ? `<dt>UTR</dt><dd>${esc(s.utr)}</dd>` : ''}</dl>
-    ${s.rescheduleRequest ? `<p class="small">Reschedule requested: “${esc(s.rescheduleRequest)}”</p>` : ''}
+  if (!s || s.contactHash !== await sha(id + ':' + contact)) { out.innerHTML = '<div class="status-card">No booking found with those details. Check the Booking ID and the email or phone you used.</div>'; return; }
+  out.innerHTML = `<div class="status-card">${badge(s.status)}<dl><dt>Date</dt><dd>${fmtDate(s.date)}</dd><dt>Time</dt><dd>${esc(s.time)} IST</dd><dt>Session</dt><dd>${s.minutes} min · ${esc(s.mode)}</dd><dt>Language</dt><dd>${esc(LANG_NAMES[s.language] || s.language)}</dd></dl>
+    ${s.rescheduleRequest ? '<p class="small">Reschedule requested. Check replies for updates.</p>' : ''}
     <label class="field"><span>Need a different time?</span><textarea id="reschedText" rows="2" maxlength="500" placeholder="Suggest a few dates/times that work for you"></textarea></label>
     <button class="btn btn-outline btn-sm" id="reschedBtn" type="button">Request reschedule</button></div>`;
   $('#reschedBtn').onclick = async () => {
     const txt = $('#reschedText').value.trim(); if (!txt) return toast('Add a preferred date or time.');
-    try { await store.batch([['update', 'bookingStatus', id, { rescheduleRequest: txt, updatedAt: Date.now() }]]); toast('Reschedule request sent. You will hear back soon.'); $('#checkForm').requestSubmit(); }
+    try { await store.batch([['update', 'bookingStatus', id, { rescheduleRequest: true, updatedAt: Date.now() }], ['set', `threads/${id}/messages`, rid(26), { from:'visitor', text:'Reschedule request: '+txt, ts:Date.now() }]]); toast('Reschedule request sent. You will hear back soon.'); $('#checkForm').requestSubmit(); }
     catch (err) { console.error(err); toast('Could not send the request. Please message on WhatsApp.'); }
   };
 };
@@ -387,6 +389,7 @@ let replyUnsub = null;
 $('#replyForm').onsubmit = async e => {
   e.preventDefault();
   const code = $('#replyCode').value.trim().toUpperCase(), box = $('#replyThread');
+  if(!/^(SB|SS)-[A-HJ-NP-Z2-9]{26}$/.test(code)){ box.textContent='For your privacy, older codes require listener assistance. Contact SafeSpace privately.'; return; }
   replyUnsub?.();
   let th = null; try { th = await store.get('threads', code); } catch (err) { console.error(err); }
   if (!th) { box.innerHTML = '<div class="status-card">No conversation found for that code.</div>'; return; }
@@ -399,6 +402,8 @@ $('#replyForm').onsubmit = async e => {
   });
   $('#vSend').onclick = async () => {
     const txt = $('#vMsg').value.trim(); if (!txt) return;
+    if (!rateOk('reply',10,60)) return toast('Please wait before sending more replies.');
+    if (!await crisisCheck(txt)) return;
     try { await store.batch([['set', `threads/${code}/messages`, rid(12), { from: 'visitor', text: txt.slice(0, 3000), ts: Date.now() }]]); $('#vMsg').value = ''; }
     catch (err) { console.error(err); toast('Could not send. Please try again.'); }
   };
@@ -409,10 +414,11 @@ let fbScore = 0;
 $('#fbScale').innerHTML = SCORE_EMOJI.map((m, i) => `<button type="button" role="radio" aria-checked="false" data-s="${i + 1}" aria-label="${i + 1} of 5">${m}</button>`).join('');
 $('#fbScale').onclick = e => { const b = e.target.closest('button'); if (!b) return; fbScore = +b.dataset.s; $$('button', $('#fbScale')).forEach(x => x.setAttribute('aria-checked', x === b)); };
 $('#fbSend').onclick = async () => {
+  if (!rateOk('feedback',3,60)) return toast('Please wait before sending more feedback.');
   if (!fbScore) return toast('Pick how you feel, 1 to 5.');
   try {
-    await store.batch([['set', 'feedback', rid(12), { score: fbScore, text: $('#fbText').value.trim().slice(0, 600), createdAt: Date.now() }]]);
-    $('#fbText').value = ''; fbScore = 0; $$('button', $('#fbScale')).forEach(x => x.setAttribute('aria-checked', 'false'));
+    await store.batch([['set', 'feedback', rid(12), { score: fbScore, publicationConsent: $('#fbPublish').checked, text: $('#fbText').value.trim().slice(0, 600), createdAt: Date.now() }]]);
+    $('#fbText').value = ''; $('#fbPublish').checked=false; fbScore = 0; $$('button', $('#fbScale')).forEach(x => x.setAttribute('aria-checked', 'false'));
     toast('Thank you. Your feedback was received anonymously.');
   } catch (err) { console.error(err); toast('Could not submit right now.'); }
 };
@@ -422,8 +428,8 @@ const A = { tab: 'vents', filter: 'all', sel: null, d: { vents: [], bookings: []
 let adminBooted = false, mainKey = '';
 function initAdmin() {
   if (adminBooted) return; adminBooted = true;
-  if (!store.live) $('#adminLoginHint').textContent = 'Demo mode: any email with password "demo".';
-  store.onAuth(user => { $('#adminLogin').hidden = !!user; $('#adminApp').hidden = !user; user ? startAdmin() : stopAdmin(); });
+  if (!store.live) $('#adminLoginHint').textContent = store.available ? 'Demo mode: any email with password "demo".' : 'Sign-in is temporarily unavailable.';
+  store.onAuth(user => { if (store.live && user && user.uid!==CONFIG.adminUid) { store.signOut(); toast('Admin access denied.'); return; } $('#adminLogin').hidden = !!user; $('#adminApp').hidden = !user; user ? startAdmin() : stopAdmin(); });
 }
 $('#adminForm').onsubmit = async e => { e.preventDefault(); try { await store.signIn($('#adminEmail').value.trim(), $('#adminPw').value); } catch (err) { toast(err.message?.replace('Firebase: ', '') || 'Sign-in failed'); } };
 $('#adminOut').onclick = () => store.signOut();
@@ -437,7 +443,7 @@ function startAdmin() {
     renderAdmin();
   }));
 }
-function stopAdmin() { A.unsubs.forEach(u => u?.()); A.unsubs = []; A.msgUnsub?.(); A.msgUnsub = null; A.started = false; mainKey = ''; }
+function stopAdmin() { A.unsubs.forEach(u => u?.()); A.unsubs = []; A.msgUnsub?.(); A.msgUnsub = null; A.started = false; mainKey = ''; A.sel=null; for (const c of Object.keys(A.d)) A.d[c]=[]; $('#adminMain').textContent=''; $('#inbox').textContent=''; }
 function bookingRows() {
   const st = Object.fromEntries(A.d.bookingStatus.map(s => [s.id, s]));
   const pays = {}; A.d.payments.forEach(p => { if (!pays[p.bookingId] || p.createdAt > pays[p.bookingId].createdAt) pays[p.bookingId] = p; });
@@ -456,13 +462,13 @@ function renderAdmin() {
   const ib = $('#inbox');
   if (A.tab === 'vents') {
     const rows = A.d.vents.slice().sort((a, b) => b.createdAt - a.createdAt).filter(v => A.filter === 'all' || v.status === A.filter);
-    ib.innerHTML = rows.map(v => `<li><button data-sel="${v.id}" aria-current="${A.sel === v.id}"><span class="row"><span class="nm">${esc(v.nickname)}</span>${badge(v.status)}${v.riskFlag ? '<span class="badge risk">⚠ Crisis words</span>' : ''}</span><span class="pv">${esc(v.message)}</span><span class="meta"><span class="tag">${esc(v.language)}</span><span class="tag">${esc(v.mood)}</span><span class="tag">${fmtTs(v.createdAt)}</span></span></button></li>`).join('') || '<li class="muted small center pad">Nothing here yet.</li>';
+    ib.innerHTML = rows.map(v => `<li><button data-sel="${esc(v.id)}" aria-current="${A.sel === v.id}"><span class="row"><span class="nm">${esc(v.nickname)}</span>${badge(v.status)}${v.riskFlag ? '<span class="badge risk">⚠ Crisis words</span>' : ''}</span><span class="pv">${esc(v.message)}</span><span class="meta"><span class="tag">${esc(v.language)}</span><span class="tag">${esc(v.mood)}</span><span class="tag">${fmtTs(v.createdAt)}</span></span></button></li>`).join('') || '<li class="muted small center pad">Nothing here yet.</li>';
   } else if (A.tab === 'bookings') {
     const rows = bookingRows().filter(b => A.filter === 'all' || b.status === A.filter);
-    ib.innerHTML = rows.map(b => `<li><button data-sel="${b.id}" aria-current="${A.sel === b.id}"><span class="row"><span class="nm">${esc(b.name)}</span>${badge(b.status)}${b.riskFlag ? '<span class="badge risk">⚠ Crisis words</span>' : ''}</span><span class="pv">${fmtDate(b.date)}, ${esc(b.time)} · ${b.minutes} min · ${inr(b.pay?.amountPaid ?? b.amount)}</span><span class="meta"><span class="tag">${esc(b.language)}</span><span class="tag">${b.meeting === 'inperson' ? 'In person' : esc(b.mode)}</span>${b.pay ? `<span class="tag">${esc(METHOD_NAME[b.pay.method])}</span>` : ''}${b.rescheduleRequest ? '<span class="tag">Reschedule asked</span>' : ''}</span></button></li>`).join('') || '<li class="muted small center pad">No bookings yet.</li>';
+    ib.innerHTML = rows.map(b => `<li><button data-sel="${esc(b.id)}" aria-current="${A.sel === b.id}"><span class="row"><span class="nm">${esc(b.name)}</span>${badge(b.status)}${b.riskFlag ? '<span class="badge risk">⚠ Crisis words</span>' : ''}</span><span class="pv">${fmtDate(b.date)}, ${esc(b.time)} · ${b.minutes} min · ${inr(b.pay?.amountPaid ?? b.amount)}</span><span class="meta"><span class="tag">${esc(b.language)}</span><span class="tag">${b.meeting === 'inperson' ? 'In person' : esc(b.mode)}</span>${b.pay ? `<span class="tag">${esc(METHOD_NAME[b.pay.method])}</span>` : ''}${b.rescheduleRequest ? '<span class="tag">Reschedule asked</span>' : ''}</span></button></li>`).join('') || '<li class="muted small center pad">No bookings yet.</li>';
   } else if (A.tab === 'feedback') {
     const pub = new Set(A.d.testimonials.map(x => x.id));
-    ib.innerHTML = A.d.feedback.slice().sort((a, b) => b.createdAt - a.createdAt).map(f => `<li><button data-sel="${f.id}" aria-current="${A.sel === f.id}"><span class="row"><span class="nm">${SCORE_EMOJI[f.score - 1]} ${f.score}/5</span>${pub.has(f.id) ? '<span class="badge st-confirmed">Published</span>' : ''}</span><span class="pv">${esc(f.text) || 'No comment'}</span><span class="meta"><span class="tag">${fmtTs(f.createdAt)}</span></span></button></li>`).join('') || '<li class="muted small center pad">No feedback yet.</li>';
+    ib.innerHTML = A.d.feedback.slice().sort((a, b) => b.createdAt - a.createdAt).map(f => `<li><button data-sel="${esc(f.id)}" aria-current="${A.sel === f.id}"><span class="row"><span class="nm">${SCORE_EMOJI[f.score - 1]} ${f.score}/5</span>${pub.has(f.id) ? '<span class="badge st-confirmed">Published</span>' : ''}</span><span class="pv">${esc(f.text) || 'No comment'}</span><span class="meta"><span class="tag">${fmtTs(f.createdAt)}</span></span></button></li>`).join('') || '<li class="muted small center pad">No feedback yet.</li>';
   } else ib.innerHTML = '<li class="muted small pad">Block dates or hours on the right. Booked slots lock automatically.</li>';
   renderAdminMain();
 }
@@ -488,9 +494,9 @@ function renderAdminMain() {
         ${item.pay?.screenshot ? `<div><span>Screenshot</span><a href="#" data-act="shot">View</a></div>` : ''}
        </div>
        ${item.note ? `<p class="small" style="margin:0"><b>Note:</b> ${esc(item.note)}</p>` : ''}
-       ${item.rescheduleRequest ? `<p class="small" style="margin:0"><b>Reschedule request:</b> ${esc(item.rescheduleRequest)}</p>` : ''}
+       ${item.rescheduleRequest ? `<p class="small" style="margin:0"><b>Reschedule request:</b> ${item.rescheduleRequest === true ? 'See conversation below.' : esc(item.rescheduleRequest)}</p>` : ''}
        <div class="am-actions"><button class="btn btn-primary btn-sm" data-act="confirmed">Mark Paid & Confirmed</button><button class="btn btn-ghost btn-sm" data-act="completed">Mark Completed</button><button class="btn btn-ghost btn-sm" data-act="resched">Rescheduled</button><button class="btn btn-ghost btn-sm" data-act="block">Block Busy Date/Hour</button></div>
-       <div class="resched" id="reschedBox" hidden><input type="date" id="rsDate" min="${iso(new Date())}"><select class="inp" id="rsTime">${CONFIG.slots.map(s => `<option>${s}</option>`).join('')}</select><button class="btn btn-primary btn-sm" data-act="resched-save">Save new slot</button></div>`;
+       <div class="resched" id="reschedBox" hidden><input type="date" id="rsDate" min="${iso(istNow())}"><select class="inp" id="rsTime">${CONFIG.slots.map(s => `<option>${s}</option>`).join('')}</select><button class="btn btn-primary btn-sm" data-act="resched-save">Save new slot</button></div>`;
   const key = A.tab + item.id;
   if (mainKey !== key) {
     mainKey = key;
@@ -520,6 +526,7 @@ $('#adminMain').addEventListener('click', async e => {
     } else if (act === 'vent-completed') await store.batch([['update', 'vents', id, { status: 'completed', updatedAt: now }]]);
     else if (act === 'vent-delete') { if (!confirm('Permanently delete this message?')) return; A.sel = null; await store.batch([['delete', 'vents', id], ['delete', 'threads', id]]); }
     else if (act === 'confirmed' || act === 'completed') {
+      if (act==='confirmed' && (!bk?.pay || !confirm('Confirm only after verifying the actual amount and transaction in your payment account (or cash received). Continue?'))) return toast('Verify payment before confirming.');
       await store.batch([['update', 'bookings', id, { status: act, updatedAt: now }], ['update', 'bookingStatus', id, { status: act, updatedAt: now }]]);
       if (act === 'confirmed' && bk?.contactType === 'email') {
         const ok = await sendEmail(CONFIG.emailjs.clientTemplateId, { ...emailParams(bk), amount: inr(bk.pay?.amountPaid ?? bk.amount), to_email: bk.contact, subject: `Payment received: your SafeSpace session is confirmed · ${fmtDate(bk.date)}, ${bk.time} IST`, status_line: 'Payment received and verified. Your session is confirmed. Your call/chat/video link (or the meeting spot for in-person) will be shared before your slot.' });
@@ -528,9 +535,9 @@ $('#adminMain').addEventListener('click', async e => {
     } else if (act === 'resched') { const box = $('#reschedBox'); box.hidden = !box.hidden; }
     else if (act === 'resched-save') {
       const d = $('#rsDate').value, tm = $('#rsTime').value;
-      if (!d) return toast('Pick the new date.');
+      if (!d || d < iso(istNow()) || (d===iso(istNow()) && slotMins(tm)<istNow().getHours()*60+istNow().getMinutes()+60)) return toast('Pick a future date and time.');
       if (d === bk.date && tm === bk.time) return toast('That is the current slot.');
-      await store.batch([['delete', 'slotLocks', lockId(bk.date, bk.time)], ['create', 'slotLocks', lockId(d, tm), { date: d, time: tm }], ['update', 'bookings', id, { date: d, time: tm, status: 'rescheduled', updatedAt: now }], ['update', 'bookingStatus', id, { date: d, time: tm, status: 'rescheduled', rescheduleRequest: '', updatedAt: now }], ['set', `threads/${id}/messages`, rid(12), { from: 'listener', text: `Your session has been moved to ${fmtDate(d)}, ${tm} IST.`, ts: now }]]);
+      await store.batch([['delete', 'slotLocks', lockId(bk.date, bk.time)], ['delete','reservationProof',lockId(bk.date,bk.time)], ['create', 'slotLocks', lockId(d, tm), { date: d, time: tm, minutes: bk.minutes }], ['update', 'bookings', id, { date: d, time: tm, status: 'rescheduled', updatedAt: now }], ['update', 'bookingStatus', id, { date: d, time: tm, status: 'rescheduled', rescheduleRequest: false, updatedAt: now }], ['set', `threads/${id}/messages`, rid(12), { from: 'listener', text: `Your session has been moved to ${fmtDate(d)}, ${tm} IST.`, ts: now }]]);
       toast('Rescheduled.');
       if (bk.contactType === 'email') sendEmail(CONFIG.emailjs.clientTemplateId, { ...emailParams({ ...bk, date: d, time: tm }), to_email: bk.contact, subject: `Your SafeSpace session was rescheduled · ${fmtDate(d)}, ${tm} IST`, status_line: 'Your session has been rescheduled to the new time below.' });
     } else if (act === 'block') { A.tab = 'slots'; A.prefillDate = bk?.date || ''; A.sel = null; mainKey = ''; A.msgUnsub?.(); A.msgUnsub = null; renderAdmin(); }
@@ -538,12 +545,12 @@ $('#adminMain').addEventListener('click', async e => {
   } catch (err) { console.error(err); toast(err.message === 'already-exists' || err.code === 'permission-denied' ? 'That slot is already taken or not allowed.' : 'Action failed: ' + (err.code || err.message)); }
 });
 function renderSlotAdmin(main) {
-  const list = A.d.blocked.slice().sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).filter(x => x.date >= iso(new Date()));
+  const list = A.d.blocked.slice().sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).filter(x => x.date >= iso(istNow()));
   main.innerHTML = `<div class="slot-admin"><h2 class="h3" style="margin:0">Manage Slots</h2><p class="muted small" style="margin:0">Block a whole day or a single hour. Visitors see it as unavailable instantly.</p>
-    <form id="blockForm"><label class="field"><span>Date</span><input type="date" id="blkDate" min="${iso(new Date())}" value="${esc(A.prefillDate)}" required></label>
+    <form id="blockForm"><label class="field"><span>Date</span><input type="date" id="blkDate" min="${iso(istNow())}" value="${esc(A.prefillDate)}" required></label>
     <label class="field"><span>Time</span><select class="inp" id="blkTime"><option value="ALL">Whole day</option>${CONFIG.slots.map(s => `<option>${s}</option>`).join('')}</select></label>
     <button class="btn btn-primary" type="submit">Block Busy Date/Hour</button></form>
-    <h3 class="h3" style="margin:8px 0 0">Blocked</h3><ul class="blocked-list">${list.map(x => `<li><span>${fmtDate(x.date)} · ${x.time === 'ALL' ? 'Whole day' : esc(x.time)}</span><button class="btn btn-ghost btn-sm" data-unblock="${x.id}" type="button">Unblock</button></li>`).join('') || '<li class="muted small">Nothing blocked.</li>'}</ul></div>`;
+    <h3 class="h3" style="margin:8px 0 0">Blocked</h3><ul class="blocked-list">${list.map(x => `<li><span>${fmtDate(x.date)} · ${x.time === 'ALL' ? 'Whole day' : esc(x.time)}</span><button class="btn btn-ghost btn-sm" data-unblock="${esc(x.id)}" type="button">Unblock</button></li>`).join('') || '<li class="muted small">Nothing blocked.</li>'}</ul></div>`;
   $('#blockForm').onsubmit = async e => { e.preventDefault(); const d = $('#blkDate').value, tm = $('#blkTime').value; A.prefillDate = d; try { await store.batch([['set', 'blocked', `${d}_${tm.replace(/[: ]/g, '')}`, { date: d, time: tm }]]); toast('Blocked.'); } catch (err) { toast('Failed: ' + (err.code || err.message)); } };
   main.querySelector('.blocked-list').onclick = async e => { const b = e.target.closest('[data-unblock]'); if (b) await store.batch([['delete', 'blocked', b.dataset.unblock]]); };
 }
@@ -552,8 +559,8 @@ function renderFeedbackMain(main) {
   if (!f) { main.innerHTML = '<p class="muted center pad-lg">Select feedback to read it or publish it on the homepage.</p>'; return; }
   const pub = A.d.testimonials.some(x => x.id === f.id);
   main.innerHTML = `<div class="slot-admin"><h2 class="h3" style="margin:0">${SCORE_EMOJI[f.score - 1]} ${f.score}/5 · ${fmtTs(f.createdAt)}</h2><p>${esc(f.text) || '<em>No comment</em>'}</p>
-    <div class="am-actions">${f.text ? `<button class="btn btn-primary btn-sm" id="pubBtn" type="button">${pub ? 'Unpublish from homepage' : 'Publish to homepage'}</button>` : ''}<button class="btn btn-ghost btn-sm" id="fbDel" type="button">Delete</button></div></div>`;
-  if ($('#pubBtn')) $('#pubBtn').onclick = () => store.batch([pub ? ['delete', 'testimonials', f.id] : ['set', 'testimonials', f.id, { score: f.score, text: f.text, before: '😔', createdAt: f.createdAt }]]);
+    <div class="am-actions">${(pub || (f.text && f.publicationConsent === true)) ? `<button class="btn btn-primary btn-sm" id="pubBtn" type="button">${pub ? 'Unpublish from homepage' : 'Publish to homepage'}</button>` : ''}<button class="btn btn-ghost btn-sm" id="fbDel" type="button">Delete</button></div></div>`;
+  if ($('#pubBtn')) $('#pubBtn').onclick = () => store.batch([pub ? ['delete', 'testimonials', f.id] : ['set', 'testimonials', f.id, { score: f.score, text: f.text, publicationConsent: true, createdAt: f.createdAt }]]);
   $('#fbDel').onclick = async () => { if (confirm('Delete this feedback?')) { A.sel = null; await store.batch([['delete', 'feedback', f.id], ['delete', 'testimonials', f.id]]); } };
 }
 
