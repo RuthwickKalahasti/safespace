@@ -4,22 +4,25 @@
 export async function createStore(cfg) {
   const fb = cfg.firebase || {};
   if (fb.apiKey && !fb.apiKey.startsWith('YOUR')) {
-    try { return withAdminSession(await firebaseStore(fb, cfg.appCheckSiteKey, cfg.slots)); }
+    try { return withAdminSession(await firebaseStore(fb, cfg.appCheckSiteKey, cfg.slots, cfg.appCheckProvider)); }
     catch (e) { console.error('Firebase init failed', e.code || e.name); return unavailableStore(); }
   }
   return cfg.demoMode === true ? withAdminSession(localStore()) : unavailableStore();
 }
 
-async function firebaseStore(fbConfig, appCheckKey, slots = []) {
+async function firebaseStore(fbConfig, appCheckKey, slots = [], appCheckProvider = 'enterprise') {
   const V = '10.12.2', base = `https://www.gstatic.com/firebasejs/${V}/`;
   const [appMod, fs, au] = await Promise.all([
     import(base + 'firebase-app.js'), import(base + 'firebase-firestore.js'), import(base + 'firebase-auth.js')
   ]);
   const app = appMod.initializeApp(fbConfig);
-  // App Check (reCAPTCHA v3): proves requests come from this website, not a script. Needs CONFIG.appCheckSiteKey.
+  // Optional during rollout; enforce in Firebase only after verified token traffic.
+  // Configured initialization errors fail closed via createStore, never fall back to demo.
   if (appCheckKey) {
-    try { const ac = await import(base + 'firebase-app-check.js'); ac.initializeAppCheck(app, { provider: new ac.ReCaptchaV3Provider(appCheckKey), isTokenAutoRefreshEnabled: true }); }
-    catch (e) { console.warn('App Check could not start', e); }
+    const ac = await import(base + 'firebase-app-check.js');
+    if (!['enterprise','v3'].includes(appCheckProvider)) throw new Error('Unknown App Check provider');
+    const Provider = appCheckProvider === 'v3' ? ac.ReCaptchaV3Provider : ac.ReCaptchaEnterpriseProvider;
+    ac.initializeAppCheck(app, { provider: new Provider(appCheckKey), isTokenAutoRefreshEnabled: true });
   }
   const db = fs.getFirestore(app);
   const auth = au.getAuth(app);

@@ -272,7 +272,7 @@ $('#proceedBtn').onclick = async () => {
     location.hash = 'pay';
   } catch (err) {
     console.error(err);
-    toast('That slot was just taken. Please pick another time.', 4500); renderSlots();
+    toast(err.message === 'already-exists' ? 'That slot was just taken. Please pick another time.' : 'Could not reserve the slot. Check the date, connection and booking details, then try again.', 4500); renderSlots();
   } finally { btn.disabled = false; btn.textContent = t('book.proceed'); }
 };
 
@@ -382,11 +382,14 @@ $('#checkForm').onsubmit = async e => {
   out.innerHTML = `<div class="status-card">${badge(s.status)}<dl><dt>Date</dt><dd>${fmtDate(s.date)}</dd><dt>Time</dt><dd>${esc(s.time)} IST</dd><dt>Session</dt><dd>${s.minutes} min · ${esc(s.mode)}</dd><dt>Language</dt><dd>${esc(LANG_NAMES[s.language] || s.language)}</dd></dl>
     ${s.rescheduleRequest ? '<p class="small">Reschedule requested. Check replies for updates.</p>' : ''}
     <label class="field"><span>Need a different time?</span><textarea id="reschedText" rows="2" maxlength="500" placeholder="Suggest a few dates/times that work for you"></textarea></label>
-    <button class="btn btn-outline btn-sm" id="reschedBtn" type="button">Request reschedule</button></div>`;
+    <button class="btn btn-outline btn-sm" id="reschedBtn" type="button" ${s.rescheduleRequest ? 'disabled' : ''}>Request reschedule</button></div>`;
   $('#reschedBtn').onclick = async () => {
     const txt = $('#reschedText').value.trim(); if (!txt) return toast('Add a preferred date or time.');
+    if (s.rescheduleRequest) return toast('A request is already pending. Check replies for updates.');
+    if (!rateOk('reschedule',3,60)) return toast('Please wait before sending another request.');
+    const btn = $('#reschedBtn'); btn.disabled = true;
     try { await store.batch([['update', 'bookingStatus', id, { rescheduleRequest: true, updatedAt: Date.now() }], ['set', `threads/${id}/messages`, rid(26), { from:'visitor', text:'Reschedule request: '+txt, ts:Date.now() }]]); toast('Reschedule request sent. You will hear back soon.'); $('#checkForm').requestSubmit(); }
-    catch (err) { console.error(err); toast('Could not send the request. Please message on WhatsApp.'); }
+    catch (err) { console.error(err); btn.disabled = false; toast('Could not send the request. Please message on WhatsApp.'); }
   };
 };
 let replyUnsub = null;
