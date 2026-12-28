@@ -70,7 +70,9 @@ footer a{margin:0 8px}
 
 <h2 id="where">5. Where it is stored and who else sees it</h2>
 <ul>
-<li><b>Google Firebase</b> (Cloud Firestore, Mumbai region, and Firebase Hosting) stores bookings, payment references and messages. Only my admin account can read them.</li>
+<li><b>Google Firebase</b> (Cloud Firestore, Mumbai region, and Firebase Hosting) stores bookings, payment references and messages. The listener account can read private booking and payment records. New bookings are linked to a verified Firebase Authentication customer account; only the signed-in owner can read their booking status and conversation. Older booking codes remain bearer access keys.</li>
+<li><b>Firebase Authentication</b> stores your account email and credential information for login and verification. Passwords are handled by Firebase, not stored in our booking data.</li>
+<li><b>App Check</b>, if enabled, uses Google reCAPTCHA to assess request authenticity. See Google privacy information.</li>
 <li><b>EmailJS</b> delivers booking emails, if you gave an email address.</li>
 <li><b>WhatsApp</b> (Meta) carries messages if you chose WhatsApp as your contact.</li>
 <li>Fonts and charts are loaded from Google Fonts and jsDelivr, which can see your IP address when your browser downloads them.</li>
@@ -79,8 +81,8 @@ footer a{margin:0 8px}
 
 <h2 id="keep">6. How long I keep it</h2>
 <ul>
-<li>Session notes, anonymous messages and replies: deleted within <b>90 days</b> after the conversation ends, or sooner on request.</li>
-<li>Booking details: up to <b>12 months</b> after your session, so I can handle reschedules, refunds and questions.</li>
+<li>Session notes, anonymous messages and replies: manual review for deletion within <b>90 days</b> after the conversation ends, or sooner on request.</li>
+<li>Booking details: manual review after up to <b>12 months</b> after your session, so I can handle reschedules, refunds and questions.</li>
 <li>Payment records (amount, date, UTR): kept as long as Indian tax law requires (usually up to 8 years). After 12 months they are kept without your note or topic.</li>
 </ul>
 

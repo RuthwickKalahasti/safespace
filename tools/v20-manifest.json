@@ -1,0 +1,50 @@
+{
+  "firestore.rules": {
+    "before": "2ba0cc6e4f00fa9acfe7e1264a3436e32d8873b743d10bb2542e2f71165115e9",
+    "after": "c7f06a763b83e461c81ca0299c3147979b7e24ee623a6504d9d5b976ead61c5e"
+  },
+  "public/admin-payouts.html": {
+    "before": "98c05dbc8306fd7bb78bdac9854f3e86036d9b13f264bab7db2c99a9bac33704",
+    "after": "a99ce8d18d90f556b4e68affaf963e59127e91df27d34576e29b5f2be08d0e3d"
+  },
+  "public/app.js": {
+    "before": "b2c3d5aec6682e3a5dacdaffcb5783e3e9803af05195d8f4f94ca1bcebfada8d",
+    "after": "7c64ff80b59b5811d86c4677786eb2f559b9c33499659b617e628dd17eae740e"
+  },
+  "public/backup-crypto.js": {
+    "before": "d22c0e9c8b6c5c39dce5560ad5590321a9259de76f56143ba1022f39f6a8302c",
+    "after": "cc67ec32bf2ba83e98f56a89cddec6f320532187598d8a0f8d580d90a67848fb"
+  },
+  "public/backup-verify.html": {
+    "before": null,
+    "after": "4871f2d06ab91171d28d184678570e114c61436a93f18a0c2d1feee9dda2628d"
+  },
+  "public/data.js": {
+    "before": "9bd1a7473787c676a6a46aa21a3ee22125503c20c70dc285b9edfddf6f8eb9c2",
+    "after": "dbd892feea47b436ac5dd56b05a9de6e1ab4799336b73441f47dbf4e14220e73"
+  },
+  "public/index.html": {
+    "before": "764812ead7f2a973d90f9a964d5d704740d1681e1027c51547c18ea6a2ce2ce9",
+    "after": "fcbd8fb399ce0b2eec87d7439a32d3fd16e878cf8551505e7202a78d5ab8cd1e"
+  },
+  "public/operations.js": {
+    "before": null,
+    "after": "d3a7bdebbae28cc2e676285053899b9ff0883fcfe7ac11be749e13916509919d"
+  },
+  "public/privacy.html": {
+    "before": "3a33ebadb199b5d3a65bbd8117064b04f948042096eba8baf7175dd6d5b92b62",
+    "after": "24864ddb03898bbd322b56ca4d93f6def3f3d0e5ee2c43915e231417cde2d5d3"
+  },
+  "public/styles.css": {
+    "before": "7fd901e3b00cd3ec4d08d2ca83840d34b7b9bf722c4a29150bfbc52353738d59",
+    "after": "b7d7f9e5392e1e26afbc2602aeeb182ce5b38e9d6504e7cdd56b06d480ccd62a"
+  },
+  "public/sw.js": {
+    "before": "48f78df80f86ab9ca4b8a1a81bc820def4c2de2c0e07aed75251a3e1e1851dc4",
+    "after": "0209ce370208d2cd4825b3fb87315429b7f26d0f90816217c29ccdfe72496804"
+  },
+  "public/terms.html": {
+    "before": "2509440880ac82b836420042b229cbd0bd3368fd90e5d7cf1c0cd5ad9b8a49f6",
+    "after": "692826cf866b3483fd28c3db69e934ce0c3d91370fb8f3427da80354c220ecb1"
+  }
+}

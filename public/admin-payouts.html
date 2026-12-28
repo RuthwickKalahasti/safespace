@@ -136,7 +136,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}th.num{text-align:righ
     </div>
   </div>
 
-  <div class="backup-bar" id="backupBar"><span id="backupMsg">Back up your data regularly.</span><button class="btn btn-outline btn-xs" id="backupBtn" type="button">⬇ Download encrypted backup</button></div>
+  <details class="card pad"><summary>Local diagnostics</summary><p id="diagnostics" class="small muted"></p><button id="diagRefresh" class="btn btn-outline btn-xs" type="button">Refresh counts</button><p class="small muted">Counts from this browser only. No personal details or remote monitoring.</p></details><div class="card pad small"><b>Payment reconciliation</b><p id="reconTotals" class="muted"></p><p class="muted">Refunds are recorded only after an actual manual transfer or cash return. No money moves through this dashboard.</p><details><summary>Retention review</summary><p id="retentionReview" class="muted"></p><p>Review old records and verified deletion requests. Keep legally required financial records separate; do not delete active reservations. Follow the repository privacy runbook.</p></details></div><label class="small"><input type="checkbox" id="includeTests"> Include test bookings in activity charts and table (never revenue)</label><div class="backup-bar" id="backupBar"><span id="backupMsg">Back up your data regularly.</span><button class="btn btn-outline btn-xs" id="backupBtn" type="button">⬇ Download encrypted backup</button><a class="btn btn-outline btn-xs" href="backup-verify.html">Verify backup offline</a></div>
   <section class="kpis" aria-label="Summary">
     <div class="card kpi"><span>Total bookings</span><b id="kTotal">0</b><small id="kTotalSub"></small></div>
     <div class="card kpi ok"><span>Recorded revenue</span><b id="kRev">₹0</b><small>Excludes test bookings</small></div>
@@ -183,6 +183,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}th.num{text-align:righ
 // Firebase settings live in config.js (CONFIG.firebase). For a fresh project, replace the
 // placeholder values there: apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId.
 import { CONFIG } from './config.js';
+import { installDiagnostics, diagnostics, recordDiagnostic } from './operations.js';
 import { encryptBackup } from './backup-crypto.js';
 import { createStore, paymentRefKey } from './data.js';
 import { referenceHTML, bindReferenceCopy, paymentState, paymentLabel, paymentStatusText, paymentMethodLabel, sessionLabel, needsReview, canComplete, isReportablePaid } from './admin-ui.js';
@@ -205,8 +206,9 @@ setTheme(localStorage.getItem('ss_theme') || (matchMedia('(prefers-color-scheme:
 $('#themeBtn').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 
 /* ---------- auth ---------- */
+installDiagnostics();
 const store = await createStore(CONFIG);
-$('#modeNote').textContent = store.live ? `Connected to Firebase project ${CONFIG.firebase.projectId}` : (store.available ? 'Demo mode: use password "demo".' : 'Firebase unavailable; sign-in disabled.');
+$('#modeNote').textContent = store.preview ? 'Preview — read-only. No data changes are saved.' : store.live ? `Connected to Firebase project ${CONFIG.firebase.projectId}` : (store.available ? 'Demo mode: use password "demo".' : 'Firebase unavailable; sign-in disabled.');
 let unsubs = [];
 
 $('#loginForm').onsubmit = async e => {
@@ -227,7 +229,7 @@ function liveRows() {
   const pays = {}; S.live.payments.forEach(p => { if (!pays[p.bookingId] || p.createdAt > pays[p.bookingId].createdAt) pays[p.bookingId] = p; });
   return S.live.bookings.map(b => { const s = st[b.id] || {}, p = pays[b.id];
     return { id: b.id, name: b.name, contact: b.contact, contactType: b.contactType, date: s.date || b.date, time: s.time || b.time, minutes: b.minutes, language: b.language, mode: b.mode, meeting: b.meeting,
-      amount: p?.amountPaid ?? s.amountPaid ?? b.amount, listAmount: b.amount, hasPayment:!!p, method: p?.method || (['confirmed','completed'].includes(s.status || b.status) ? s.method || '' : ''), utr: p?.utr || (['confirmed','completed'].includes(s.status || b.status) ? s.utr || '' : ''), promo: p?.promo || '', status: s.status || b.status || 'new', testBooking:b.testBooking===true, createdAt: b.createdAt, raw: b };
+      amount: p?.amountPaid ?? s.amountPaid ?? b.amount, listAmount: b.amount, refundRecorded:s.refundRecorded===true, refundAmount:b.refundAmount||0, hasPayment:!!p, method: p?.method || (['confirmed','completed'].includes(s.status || b.status) ? s.method || '' : ''), utr: p?.utr || (['confirmed','completed'].includes(s.status || b.status) ? s.utr || '' : ''), promo: p?.promo || '', status: s.status || b.status || 'new', testBooking:b.testBooking===true, createdAt: b.createdAt, raw: b };
   });
 }
 function mockRows() {
@@ -258,11 +260,18 @@ function fillFilters() {
   keep('#fStatus', Object.entries(STATUS));
   keep('#fLang', LANGS.map(l => [l, l]));
 }
+const activityRows=()=>$('#includeTests').checked?S.rows:S.rows.filter(r=>r.testBooking!==true);
+$('#includeTests').onchange=()=>{drawKpis();drawCharts();drawTable();};
 function drawKpis() {
-  const R = S.rows, sum = (a, f) => a.reduce((s, x) => s + (Number(f(x)) || 0), 0);
+  const R = activityRows(), sum = (a, f) => a.reduce((s, x) => s + (Number(f(x)) || 0), 0);
   const paid = R.filter(r => paidForReport(r)), pend = R.filter(r => r.testBooking!==true && needsReview(r.status,hasPayment(r)));
   const mins = sum(R.filter(r=>r.status!=='cancelled'), r => r.minutes);
-  countUp($('#kTotal'), R.length); $('#kTotalSub').textContent = `${paid.length} paid · ${R.filter(r => r.testBooking===true).length} test`;
+  const real=S.rows.filter(r=>r.testBooking!==true);
+  const cash=real.filter(r=>r.method==='cash'&&needsReview(r.status,hasPayment(r))), refunds=real.filter(r=>r.refundRecorded);
+  $('#reconTotals').textContent='Cash due: '+inr(sum(cash,r=>r.amount))+' · electronic submissions to verify: '+inr(sum(pend.filter(r=>r.method!=='cash'),r=>r.amount))+' · recorded full refunds: '+inr(sum(refunds,r=>r.refundAmount));
+  const cutoff=new Date();cutoff.setFullYear(cutoff.getFullYear()-1);
+  $('#retentionReview').textContent=real.filter(r=>['completed','cancelled'].includes(r.status)&&new Date(r.date+'T00:00:00')<cutoff).length+' closed booking(s) older than 12 months; manual review only.';
+  countUp($('#kTotal'), R.length); $('#kTotalSub').textContent = `${paid.length} paid · ${S.rows.filter(r => r.testBooking===true).length} test`;
   countUp($('#kRev'), sum(paid, r => r.amount), inr);
   countUp($('#kPend'), sum(pend, r => r.amount), inr); $('#kPendSub').textContent = `${pend.length} booking${pend.length === 1 ? '' : 's'} to verify`;
   countUp($('#kHours'), mins / 60, n => n.toFixed(mins % 60 ? 1 : 0)); $('#kHoursSub').textContent = `${+(sum(paid, r => r.minutes) / 60).toFixed(1)} h paid · avg ${R.length ? Math.round(mins / R.length) : 0} min`;
@@ -270,7 +279,7 @@ function drawKpis() {
 function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
 async function drawCharts() {
   if (!window.Chart) { await new Promise(r => { const i = setInterval(() => { if (window.Chart) { clearInterval(i); r(); } }, 100); setTimeout(() => { clearInterval(i); r(); }, 8000); }); if (!window.Chart) return; }
-  const R = S.rows, text = css('--text'), muted = css('--muted'), line = css('--line');
+  const R = activityRows(), text = css('--text'), muted = css('--muted'), line = css('--line');
   Chart.defaults.font.family = 'Inter, system-ui, sans-serif'; Chart.defaults.color = muted;
   const rev = LANGS.map(l => R.filter(r => r.language === l && paidForReport(r)).reduce((s, r) => s + (+r.amount || 0), 0));
   const cnt = LANGS.map(l => R.filter(r => r.language === l).length);
@@ -281,7 +290,7 @@ async function drawCharts() {
       { type: 'bar', label: 'Sessions', data: cnt, backgroundColor: css('--sage-100'), borderColor: css('--sage'), borderWidth: 1.5, borderRadius: 8, yAxisID: 'y1', order: 1 } ] },
     options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
       plugins: { legend: { labels: { color: text, usePointStyle: true } }, tooltip: { callbacks: { label: c => c.dataset.yAxisID === 'y' ? ` Revenue: ${inr(c.raw)}` : ` Sessions: ${c.raw}` } } },
-      scales: { x: { grid: { display: false }, ticks: { color: text } }, y: { beginAtZero: true, grid: { color: line }, ticks: { callback: v => '₹' + v.toLocaleString('en-IN') }, title: { display: true, text: 'Revenue' } },
+      scales: { x: { grid: { display: false }, ticks: { color: text } }, y: { beginAtZero: true, grid: { color: line }, ticks: { precision:0, callback: v => '₹' + v.toLocaleString('en-IN') }, title: { display: true, text: 'Revenue' } },
         y1: { beginAtZero: true, position: 'right', grid: { display: false }, ticks: { precision: 0 }, title: { display: true, text: 'Sessions' } } } } });
   const sessionKeys=['Reserved','Confirmed','Completed','Rescheduled','Cancelled','Unknown'];
   S.charts.session=new Chart($('#sessionChart'),{type:'doughnut',data:{labels:sessionKeys,datasets:[{data:sessionKeys.map(k=>R.filter(r=>sessionLabel(r.status)===k).length),backgroundColor:[css('--warn'),css('--sage'),css('--info'),'#8A6FB0',css('--danger'),css('--line')],borderColor:css('--surface'),borderWidth:3}]},options:{responsive:true,maintainAspectRatio:false,cutout:'62%',plugins:{legend:{position:'bottom',labels:{color:text,usePointStyle:true,padding:14}}}}});
@@ -295,7 +304,7 @@ function filtered() {
   const q = $('#q').value.trim().toLowerCase(), fs = $('#fStatus').value, fl = $('#fLang').value, fm = $('#fMethod').value;
   const [k, dir] = S.sort;
   const val = r => k === 'slot' ? slotKey(r) : k === 'amount' || k === 'minutes' ? +r[k] || 0 : String(r[k] ?? '').toLowerCase();
-  return S.rows.filter(r => (!fs || r.status === fs) && (!fl || r.language === fl) && (!fm || (fm === 'none' ? !r.method : r.method === fm))
+  return activityRows().filter(r => (!fs || r.status === fs) && (!fl || r.language === fl) && (!fm || (fm === 'none' ? !r.method : r.method === fm))
     && (!q || [r.id, r.name, r.utr, r.contact, r.language, r.mode].some(v => String(v ?? '').toLowerCase().includes(q))))
     .sort((a, b) => { const x = val(a), y = val(b); return (x > y ? 1 : x < y ? -1 : 0) * dir; });
 }
@@ -318,7 +327,7 @@ function drawTable() {
     <td class="num"><b>${inr(r.amount)}</b>${r.promo ? `<br><small class="nm"><small>${esc(r.promo)}</small></small>` : ''}</td>
     <td>${esc(r.method ? paymentMethodLabel(r) : !hasPayment(r) && ['confirmed','completed','pending'].includes(r.status)?'Payment record missing':paymentMethodLabel(hasPayment(r)?r:null))}</td>
     <td class="mono ref-cell">${r.method==='cash'?'No bank reference':referenceHTML(r.utr,'transaction reference')}${duplicateRef(r)?'<br><strong>Duplicate reference</strong>':''}</td>
-    <td><span class="badge b-${esc(r.status)}">${sessionLabel(r.status)}</span></td><td><span class="payment-state">${paymentStatusText(r.status,hasPayment(r),r.method)}</span></td>
+    <td><span class="badge b-${esc(r.status)}">${sessionLabel(r.status)}</span></td><td><span class="payment-state">${r.refundRecorded?'Full refund recorded':paymentStatusText(r.status,hasPayment(r),r.method)}</span></td>
     <td><div class="acts">
       ${needsReview(r.status,hasPayment(r))?'<button class="btn btn-primary btn-xs" data-act="confirmed" data-id="'+esc(r.id)+'" '+(duplicateRef(r)?'disabled':'')+'>Verify &amp; confirm</button>':''}
       ${canComplete(r.status,hasPayment(r))?'<button class="btn btn-ghost btn-xs" data-act="completed" data-id="'+esc(r.id)+'">Mark completed</button>':''}
@@ -352,7 +361,7 @@ $('#rows').addEventListener('click', async e => {
   b.disabled = true;
   try {
     const now = Date.now();
-    await store.batch([['update', 'bookings', r.id, { status: act, updatedAt: now }], ['update', 'bookingStatus', r.id, { status: act, updatedAt: now }]]);
+    if(act==='confirmed')await store.verifyPayment(r.id);else await store.batch([['update', 'bookings', r.id, { status: act, updatedAt: now }], ['update', 'bookingStatus', r.id, { status: act, updatedAt: now }]]);
     if (act === 'confirmed') { const ok = await sendConfirmEmail(r); toast(ok ? 'Confirmed and confirmation email sent.' : ok === false ? 'Confirmed. Email failed to send.' : r.contactType === 'whatsapp' ? 'Confirmed. Send them a WhatsApp message.' : 'Confirmed. Email not configured.'); }
     else toast('Marked completed.');
   } catch (err) { b.disabled = false; toast('Could not update: ' + (err.code || err.message)); }
@@ -397,6 +406,8 @@ $('#incCsv').onclick = () => {
 };
 
 /* ---------- full backup ---------- */
+$('#diagRefresh').onclick=()=>{$('#diagnostics').textContent=Object.entries(diagnostics()).map(([k,v])=>k+': '+v).join(' · ');};
+$('#diagRefresh').click();
 const BKEY = 'ss_last_backup';
 function drawBackup() {
   const last = +localStorage.getItem(BKEY) || 0, days = last ? Math.floor((Date.now() - last) / 864e5) : null, ok = days !== null && days < 30;
@@ -414,13 +425,13 @@ $('#backupBtn').onclick = async () => {
   const btn = $('#backupBtn'); btn.disabled = true; btn.textContent = 'Preparing…';
   try {
     const out = { app: 'SafeSpace', project: CONFIG.firebase.projectId, exportedAt: new Date().toISOString(), collections: {} };
-    for (const c of ['bookings', 'bookingStatus', 'payments', 'vents', 'feedback', 'testimonials', 'blocked', 'slotLocks', 'threads','reservationProof']) { const rows=await snapshot(c); if (!Array.isArray(rows)) throw new Error('Cannot read '+c); out.collections[c]=rows; }
+    for (const c of ['bookings', 'bookingStatus', 'payments', 'vents', 'feedback', 'testimonials', 'blocked', 'slotLocks', 'threads','reservationProof','paymentClaims','paymentAudit']) { const rows=await snapshot(c); if (!Array.isArray(rows)) throw new Error('Cannot read '+c); out.collections[c]=rows; }
     out.threadMessages={}; for (const th of out.collections.threads) { const rows=await snapshot(`threads/${th.id}/messages`); if(!Array.isArray(rows)) throw new Error('Cannot read thread messages'); out.threadMessages[th.id]=rows; }
     const n = Object.values(out.collections).reduce((t, v) => t + (Array.isArray(v) ? v.length : 0), 0);
     const encrypted=await encryptBackup(out,pass);
     download(JSON.stringify(encrypted), `safespace-backup-${new Date().toLocaleDateString('en-CA')}.encrypted.json`, 'application/json');
     localStorage.setItem(BKEY, Date.now()); drawBackup(); toast(`Backup downloaded (${n} records). Encrypted backup. Keep the passphrase separately and restrict access.`);
-  } catch (err) { toast('Backup failed: ' + (err.code || err.message)); }
+  } catch (err) { recordDiagnostic('backup'); toast('Backup failed. Check access and available memory.'); }
   finally { btn.disabled = false; btn.textContent = '⬇ Download encrypted backup'; }
 };
 
@@ -428,7 +439,7 @@ $('#backupBtn').onclick = async () => {
 $('#csvBtn').onclick = () => {
   const rows = filtered(); if (!rows.length) return toast('Nothing to export with these filters.');
   const cols = [['Booking ID', r => r.id], ['Name / Alias', r => r.name], ['Contact', r => r.contact], ['Date', r => r.date], ['Slot (IST)', r => r.time], ['Duration (min)', r => r.minutes], ['Language', r => r.language], ['Mode', r => r.mode],
-    ['Meeting', r => r.meeting === 'inperson' ? 'In person' : 'Virtual'], ['Amount (INR)', r => r.amount], ['Promo', r => r.promo || ''], ['Payment Method', r => METHOD[r.method] || ''], ['UTR / Transaction ID', r => r.utr || ''], ['Session status', r => sessionLabel(r.status)], ['Payment status', r => paymentStatusText(r.status,hasPayment(r),r.method)], ['Test booking', r=>r.testBooking===true?'Yes':'No'],
+    ['Meeting', r => r.meeting === 'inperson' ? 'In person' : 'Virtual'], ['Amount (INR)', r => r.amount], ['Promo', r => r.promo || ''], ['Payment Method', r => METHOD[r.method] || ''], ['UTR / Transaction ID', r => r.utr || ''], ['Session status', r => sessionLabel(r.status)], ['Payment status', r => r.refundRecorded?'Full refund recorded':paymentStatusText(r.status,hasPayment(r),r.method)], ['Test booking', r=>r.testBooking===true?'Yes':'No'],
     ['Booked On', r => r.createdAt ? new Date(r.createdAt).toLocaleString('en-IN') : '']];
   const csv = '\uFEFF' + [cols.map(c => c[0]), ...rows.map(r => cols.map(c => c[1](r)))].map(l => l.map(csvCell).join(',')).join('\r\n');
   download(csv, `safespace-payouts-${new Date().toLocaleDateString('en-CA')}${S.mock ? '-sample' : ''}.csv`, 'text/csv;charset=utf-8');
