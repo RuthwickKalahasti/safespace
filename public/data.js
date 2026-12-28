@@ -4,13 +4,18 @@
 export async function createStore(cfg) {
   const fb = cfg.firebase || {};
   if (fb.apiKey && !fb.apiKey.startsWith('YOUR')) {
-    try { return withAdminSession(await firebaseStore(fb, cfg.appCheckSiteKey, cfg.slots, cfg.appCheckProvider), cfg.adminUid); }
+    try { const raw=await firebaseStore(fb, cfg.appCheckSiteKey, cfg.slots, cfg.appCheckProvider, cfg.emulatorOnly); const store=withAdminSession(raw,cfg.adminUid); return isHostingPreview() ? previewStore(store) : store; }
     catch (e) { console.error('Firebase init failed', e.code || e.name); return unavailableStore(); }
   }
   return cfg.demoMode === true ? withAdminSession(localStore(), cfg.adminUid) : unavailableStore();
 }
 
-async function firebaseStore(fbConfig, appCheckKey, slots = [], appCheckProvider = 'enterprise') {
+export const isHostingPreview = () => typeof location!=='undefined' && /--.+\.web\.app$/.test(location.hostname);
+function previewStore(store) {
+  const reject=async()=>{throw Object.assign(new Error('Preview is read-only; use the isolated emulator for changes.'),{code:'safespace/preview-read-only'});};
+  return {...store,preview:true,batch:reject,verifyPayment:reject,releaseUnpaid:reject,recordFullRefund:reject,customerRegister:reject,customerVerify:reject,customerReset:reject,customerDelete:reject};
+}
+async function firebaseStore(fbConfig, appCheckKey, slots = [], appCheckProvider = 'enterprise', emulatorOnly=false) {
   const V = '10.12.2', base = `https://www.gstatic.com/firebasejs/${V}/`;
   const [appMod, fs, au] = await Promise.all([
     import(base + 'firebase-app.js'), import(base + 'firebase-firestore.js'), import(base + 'firebase-auth.js')
@@ -26,7 +31,14 @@ async function firebaseStore(fbConfig, appCheckKey, slots = [], appCheckProvider
   }
   const db = fs.getFirestore(app);
   const auth = au.getAuth(app);
+  if(emulatorOnly){
+    if(!['localhost','127.0.0.1'].includes(location.hostname)||!fbConfig.projectId?.startsWith('demo-'))throw Error('Emulator must use localhost and a demo project');
+    au.connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});
+    fs.connectFirestoreEmulator(db,'127.0.0.1',8080);
+  }
   await au.setPersistence(auth, au.browserSessionPersistence);
+  const returnToBooking=()=>({url:new URL('./#account',location.href).href});
+  const identity=u=>u?{uid:u.uid,email:u.email,emailVerified:u.emailVerified}:null;
   const ref = (c, id) => fs.doc(db, c, id);
   const rows = snap => snap.docs.map(d => ({ id: d.id, ...d.data() }));
   return {
@@ -101,12 +113,12 @@ async function firebaseStore(fbConfig, appCheckKey, slots = [], appCheckProvider
     async where(c, field, value) { return rows(await fs.getDocs(fs.query(fs.collection(db, c), fs.where(field, '==', value)))); },
     listen(c, cb, filter) { const col=fs.collection(db,c); return fs.onSnapshot(filter ? fs.query(col, fs.where(filter.field,'==',filter.value)) : col, s => cb(rows(s)), err => cb(null, err)); },
     signIn: (e, p) => au.signInWithEmailAndPassword(auth, e, p),
-    customer: async () => { if (auth.authStateReady) await auth.authStateReady(); const u=auth.currentUser; if(!u)return null; await au.reload(u); await au.getIdToken(u,true); return {uid:u.uid,email:u.email,emailVerified:u.emailVerified}; },
-    customerRegister: async (e,p) => { const r=await au.createUserWithEmailAndPassword(auth,e,p); await au.sendEmailVerification(r.user); },
+    customer: async (fresh=false) => { if (auth.authStateReady) await auth.authStateReady(); const u=auth.currentUser; if(!u)return null; if(fresh){await au.reload(u);await au.getIdToken(u,true);}return identity(auth.currentUser===u?u:null); },
+    customerRegister: async (e,p) => { const r=await au.createUserWithEmailAndPassword(auth,e,p); await au.sendEmailVerification(r.user,returnToBooking()); },
     customerSignIn: (e,p)=>au.signInWithEmailAndPassword(auth,e,p),
-    customerVerify: async()=>{if(!auth.currentUser)throw Error('Sign in first');await au.sendEmailVerification(auth.currentUser);},
-    customerReset: e=>au.sendPasswordResetEmail(auth,e),
-    customerDelete: async()=>{if(!auth.currentUser)throw Error('Sign in first');await au.deleteUser(auth.currentUser);},
+    customerVerify: async()=>{if(!auth.currentUser)throw Error('Sign in first');await au.sendEmailVerification(auth.currentUser,returnToBooking());},
+    customerReset: e=>au.sendPasswordResetEmail(auth,e,returnToBooking()),
+    customerDelete: async(p,expectedUid)=>{const u=auth.currentUser;if(!u||u.uid!==expectedUid)throw Error('Customer sign-in required');await au.reauthenticateWithCredential(u,au.EmailAuthProvider.credential(u.email,p));if(auth.currentUser!==u)throw Error('Account changed');await au.deleteUser(u);},
     signOut: () => au.signOut(auth),
     onAuth: cb => au.onAuthStateChanged(auth, cb)
   };
@@ -204,7 +216,7 @@ export const paymentRefKey = p => (!p || p.method === 'cash') ? '' : String(p.ut
 function withAdminSession(raw, adminUid) {
   if (typeof window === 'undefined') return raw;
   const key='ss_admin_last_activity', subs=new Set();
-  let user=null, ready=false, locked=false, lastWrite=0;
+  let user=null, ready=false, locked=false, lastWrite=0, identity=null; const customerSubs=new Set();
   const stamp=()=>{ try { return Number(sessionStorage.getItem(key)||0); } catch { return 0; } };
   const write=()=>{ try { sessionStorage.setItem(key,String(Date.now())); } catch {} };
   const clear=()=>{ try { sessionStorage.removeItem(key); } catch {} };
@@ -216,6 +228,7 @@ function withAdminSession(raw, adminUid) {
   }
   const stale=()=>{ const t=stamp(); return !t || t>Date.now()+5000 || Date.now()-t>=ADMIN_IDLE_MS; };
   raw.onAuth(u=>{
+    identity=u; for(const cb of customerSubs)cb(u?.uid===adminUid?{listener:true}:u?{uid:u.uid,email:u.email,emailVerified:u.emailVerified}:null);
     if(!u || raw.live && u.uid!==adminUid){ clear(); notify(null); return; }
     if(locked || stale()){ void lock(true); return; }
     notify(u);
@@ -235,11 +248,13 @@ function withAdminSession(raw, adminUid) {
   return {...raw,
     async signIn(e,p){locked=false;write();lastWrite=Date.now();try{const r=await raw.signIn(e,p);if(raw.live && r.user.uid!==adminUid){await raw.signOut();throw Error('Listener access denied');}return r;}catch(err){clear();throw err;}},
     signOut:()=>lock(),
-    async customerSignIn(e,p){if(user)throw Error('Sign out of listener first');const r=await raw.customerSignIn(e,p);if(r.user.uid===adminUid){await raw.signOut();throw Error('Use listener login');}return r;},
-    async customerRegister(e,p){if(user)throw Error('Sign out of listener first');return raw.customerRegister(e,p);},
-    async customerVerify(){if(user)throw Error('Use listener login');return raw.customerVerify();},
-    async customerDelete(){if(user)throw Error('Listener account cannot be deleted here');const u=await raw.customer();if(!u||u.uid===adminUid)throw Error('Customer sign-in required');return raw.customerDelete();},
-    async customer(){const u=await raw.customer();return u?.uid===adminUid?null:u;},
+    async customerSignIn(e,p){if(identity?.uid===adminUid || user)throw Error('Sign out of listener first');const r=await raw.customerSignIn(e,p);if(r.user.uid===adminUid){await raw.signOut();throw Error('Use listener login');}return r;},
+    async customerRegister(e,p){if(identity?.uid===adminUid || user)throw Error('Sign out of listener first');return raw.customerRegister(e,p);},
+    async customerVerify(){if(identity?.uid===adminUid || user)throw Error('Use listener login');return raw.customerVerify();},
+    async customerDelete(p){const u=await raw.customer();if(!u||u.uid===adminUid||user)throw Error('Customer sign-in required; listener account protected');return raw.customerDelete(p,u.uid);},
+    async customer(fresh=false){const u=await raw.customer(fresh);return u?.uid===adminUid?null:u;},
+    async accountState(fresh=false){const u=await raw.customer(fresh);return u?.uid===adminUid?{listener:true}:u;},
+    onCustomerAuth(cb){customerSubs.add(cb);if(ready)cb(identity?.uid===adminUid?{listener:true}:identity?{uid:identity.uid,email:identity.email,emailVerified:identity.emailVerified}:null);return()=>customerSubs.delete(cb);},
     onAuth(cb){subs.add(cb);if(ready)cb(user);return ()=>subs.delete(cb);}
   };
 }

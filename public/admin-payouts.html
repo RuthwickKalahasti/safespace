@@ -208,7 +208,7 @@ $('#themeBtn').onclick = () => setTheme(document.documentElement.dataset.theme =
 /* ---------- auth ---------- */
 installDiagnostics();
 const store = await createStore(CONFIG);
-$('#modeNote').textContent = store.live ? `Connected to Firebase project ${CONFIG.firebase.projectId}` : (store.available ? 'Demo mode: use password "demo".' : 'Firebase unavailable; sign-in disabled.');
+$('#modeNote').textContent = store.preview ? 'Preview — read-only. No data changes are saved.' : store.live ? `Connected to Firebase project ${CONFIG.firebase.projectId}` : (store.available ? 'Demo mode: use password "demo".' : 'Firebase unavailable; sign-in disabled.');
 let unsubs = [];
 
 $('#loginForm').onsubmit = async e => {

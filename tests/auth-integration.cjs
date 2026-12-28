@@ -9,7 +9,7 @@ const {getFirestore,connectFirestoreEmulator,writeBatch,doc,getDocFromServer}=re
  const email='synthetic-'+Date.now()+'@example.invalid';const {user}=await createUserWithEmailAndPassword(auth,email,'synthetic-password-only');
  try{
   assert.equal(user.emailVerified,false);
-  const now=Date.now(),date=new Date(now+19800000+86400000).toISOString().slice(0,10),id='SB-'+'R'.repeat(26),key=date+'_1000AM';
+  const now=Date.now(),date=new Date(now+19800000+10*86400000).toISOString().slice(0,10),id='SB-'+'R'.repeat(26),key=date+'_1000AM';
   const booking={id,name:'Synthetic',contact:email,contactType:'email',meeting:'virtual',mode:'Voice Call',language:'English',minutes:30,sessionName:'Test',amount:500,date,time:'10:00 AM',topic:'General Life',note:'',location:'',status:'new',createdAt:now,consent:{adult:true,version:'2026-12-26',at:now},riskFlag:false,ownerUid:user.uid,verifiedEmail:email};
   const status={status:'new',date,time:booking.time,minutes:30,meeting:'virtual',mode:'Voice Call',language:'English',amount:500,createdAt:now,expiresAt:now+86400000,ownerUid:user.uid,contactHash:'a'.repeat(64)};
   const reserve=()=>{const batch=writeBatch(db);batch.set(doc(db,'slotLocks',key),{date,time:booking.time,minutes:30});batch.set(doc(db,'reservationProof',key),{bookingId:id});batch.set(doc(db,'bookings',id),booking);batch.set(doc(db,'bookingStatus',id),status);batch.set(doc(db,'threads',id),{type:'booking',createdAt:now,ownerUid:user.uid});return batch.commit();};

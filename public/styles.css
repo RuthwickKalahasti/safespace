@@ -492,3 +492,14 @@ html{scroll-padding-top:86px}
 .am-details>div a,.am-details>div{min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:normal}
 
 .am-details>div:has(a[href^="mailto:"]){grid-column:1/-1}.am-details>div a{white-space:normal;overflow-wrap:anywhere}#customerAccount{margin:12px 0}#customerAccount .am-actions{display:flex;flex-wrap:wrap;gap:8px}
+
+/* Account card: compact, state-aware, no empty grid column. */
+.account-panel{max-width:100%;margin:0 0 22px!important;background:var(--surface);overflow-wrap:anywhere}
+.account-panel h3{margin:0 0 6px}.account-panel .account-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.account-tabs [aria-pressed=true]{background:var(--sage);color:#15251b;border-color:var(--sage)}
+.account-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end}
+.account-fields .field{margin:0;min-width:0}.account-password{display:flex;align-items:center;gap:6px}.account-password input{min-width:0;flex:1}
+.account-fields #customerSubmit{justify-self:start}.account-identity{font-weight:600;overflow-wrap:anywhere}
+#customerSettings{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}#customerSettings summary{cursor:pointer}
+#customerState{margin:10px 0 0;min-height:1.3em}
+@media(max-width:640px){.account-fields{grid-template-columns:minmax(0,1fr)}.account-fields #customerSubmit{width:100%}}

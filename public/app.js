@@ -49,6 +49,7 @@ function seg(el, items, selected, onChange) {
 
 installDiagnostics();
 const store = await createStore(CONFIG);
+if(store.preview){$('#demoBanner').hidden=false;$('#demoBanner').textContent='Preview only — database and account changes are disabled. Do not make payments.';}
 if (!store.live) { $('#demoBanner').hidden = false; if (!store.available) $('#demoBanner').textContent = 'SafeSpace is temporarily unavailable. No bookings or messages will be saved; please try again later.'; }
 $$('.owner-name').forEach(e => e.textContent = CONFIG.ownerName);
 
@@ -73,7 +74,7 @@ $('#heroLangs').innerHTML = LANGS.map(l => `<span lang="${l.code}">${l.native}</
 $('#aboutLangs').innerHTML = $('#heroLangs').innerHTML;
 
 /* ---------- router ---------- */
-const ROUTES = { home: ['home'], how: ['home', 'how'], share: ['share'], journal: ['share'], book: ['book'], pay: ['pay'], about: ['about'], check: ['about', 'check'], crisis: ['about', 'crisis'], feedback: ['about', 'feedback'], admin: ['admin'] };
+const ROUTES = { home: ['home'], how: ['home', 'how'], share: ['share'], journal: ['share'], book: ['book'], account: ['book','customerAccount'], pay: ['pay'], about: ['about'], check: ['about', 'check'], crisis: ['about', 'crisis'], feedback: ['about', 'feedback'], admin: ['admin'] };
 function route() {
   const h = location.hash.slice(1) || 'home';
   const [scr, anchor] = ROUTES[h] || (h === 'tools' ? ['tools'] : h === 'resources' ? ['resources'] : h.startsWith('tools-') ? ['tools', h] : h.startsWith('resources-') ? ['resources', h] : ROUTES.home);
@@ -140,6 +141,7 @@ $('#ventReply').onchange = e => $('#ventContactWrap').hidden = !e.target.checked
 $('#ventForm').onsubmit = async e => {
   e.preventDefault();
   if(!store.available)return toast('Service unavailable. Please try again later.');
+  if(store.preview)return toast('Preview is read-only. New reservations are disabled until the release is deployed with matching security rules.',6500);
   const msg = $('#ventMsg').value.trim();
   if (msg.length < 3) { $('#ventMsg').classList.add('invalid'); return toast('Write a few words first. There is no wrong way to say it.'); }
   $('#ventMsg').classList.remove('invalid');
@@ -244,29 +246,67 @@ function updateSummary() {
   $('#summaryList').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
   $('#summaryTotal').textContent = inr(price(B.minutes));
 }
-// Firebase verifies email ownership. The demo has no real accounts or email delivery.
+// Stateful customer authentication; listener and customer actions are kept separate.
 const accountPanel=$('#customerAccount');
+let accountRefresh=async()=>null;
 if(store.live){
  accountPanel.hidden=false;
- const status=$('#customerState');
- async function refreshCustomer(){const u=await store.customer();status.textContent=u?(u.emailVerified?'Verified: ':'Verification pending: ')+u.email:'Signed out. Create an account or sign in.';return u;}
- accountPanel.addEventListener('click',async e=>{
-  const btn=e.target.closest('[data-customer]');if(!btn)return;
-  const email=$('#customerEmail').value.trim(), pw=$('#customerPw').value;btn.disabled=true;
-  try{
-   switch(btn.dataset.customer){
-    case 'register':if(!isEmail(email)||pw.length<8)throw Error('Enter a valid email and password (8+ characters).');await store.customerRegister(email,pw);toast('Verification email requested. Check inbox and spam.');break;
-    case 'signin':await store.customerSignIn(email,pw);break;
-    case 'verify':await store.customerVerify();toast('Verification email requested.');break;
-    case 'reset':if(!isEmail(email))throw Error('Enter your account email.');await store.customerReset(email);toast('If eligible, a reset email will arrive.');break;
-    case 'out':await store.signOut();break;
-    case 'delete':if(confirm('Delete your login only? Booking records are retained; request record deletion from the listener before deleting your account.'))await store.customerDelete();break;
-   }
-   await refreshCustomer();
-  }catch{status.textContent='Account action could not be completed. Check the email, password, verification and quota; sign in again if required.';}
-  finally{$('#customerPw').value='';btn.disabled=false;}
+ $('#previewAccountNotice').hidden=!store.preview;
+ const status=$('#customerState'), form=$('#customerForm'), email=$('#customerEmail'), pw=$('#customerPw'), confirmPw=$('#customerConfirm');
+ let accountMode='signin', accountBusy=false, state=null, sequence=0;
+ const message=(str)=>{status.textContent=str;};
+ function mode(m){
+  accountMode=m;pw.value='';confirmPw.value='';pw.type='password';
+  $('#customerPasswordField').hidden=m==='reset';pw.required=m!=='reset';pw.autocomplete=m==='register'?'new-password':'current-password';
+  $('#customerConfirmField').hidden=m!=='register';confirmPw.required=m==='register';
+  $('#customerSubmit').textContent=m==='register'?'Create account':m==='reset'?'Send password reset email':'Sign in';
+  $('#customerForgot').hidden=m==='reset';
+  $$('[data-customer^="mode-"]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.customer==='mode-'+m)));
+  $('[data-customer="show-password"]').textContent='Show';$('[data-customer="show-password"]').setAttribute('aria-pressed','false');
+ }
+ function draw(u){
+  const old=state;state=u;
+  $('#customerSignedOut').hidden=!!u;$('#customerSignedIn').hidden=!u;
+  $('#customerPending').hidden=!(u&&!u.listener&&!u.emailVerified);
+  $('#customerSettings').hidden=!u||!!u.listener||!!store.preview;
+  $('#customerIdentity').textContent=u?.listener?'Listener signed in. Sign out to use a customer account.':u?(u.emailVerified?'Email verified ✓ · ':'Verification pending · ')+u.email:'';
+  if(u?.emailVerified&&(!$('#bContact').value.trim()||isEmail($('#bContact').value)))$('#bContact').value=u.email;
+  if(old?.uid&&old.uid!==u?.uid){for(const id of ['bName','bContact','bNote','bLocation'])$('#'+id).value='';$('#bConsent').checked=false;if(u?.emailVerified)$('#bContact').value=u.email;resetCheckoutDraft('');sessionStorage.removeItem('ss_booking');$('#chkResult').textContent='';$('#replyThread').textContent='';replyUnsub?.();replyUnsub=null;updateResumeLink();if(location.hash==='#pay')refreshCheckout();}
+ }
+ accountRefresh=async(fresh=false)=>{const n=++sequence;const u=await store.accountState(fresh);if(n===sequence)draw(u);return u;};
+ const errors={
+ 'auth/invalid-email':'Enter a valid email address.','auth/invalid-credential':'Email or password is incorrect. Try again or reset your password.','auth/wrong-password':'Email or password is incorrect.','auth/user-not-found':'Email or password is incorrect.','auth/email-already-in-use':'An account already exists for this email. Sign in instead.','auth/weak-password':'Choose a stronger password (at least 8 characters).','auth/too-many-requests':'Too many requests. Please wait before trying again.','auth/network-request-failed':'Connection failed. Check your network and retry.','auth/operation-not-allowed':'This sign-in method is unavailable. Contact the listener.','auth/requires-recent-login':'Sign in again before deleting your login.','auth/user-disabled':'This account is unavailable. Contact the listener.','safespace/preview-read-only':'Preview is read-only. Use the local test environment for account changes.'};
+ async function action(fn){
+  if(accountBusy)return;accountBusy=true;
+  const buttons=$$('button',accountPanel);buttons.forEach(b=>b.disabled=true);form.setAttribute('aria-busy','true');message('Working…');
+  try{await fn();}catch(e){message(errors[e.code]||(['Sign out of listener first','Use listener login','Customer sign-in required; listener account protected'].includes(e.message)?e.message:'Account action failed. Check your connection and try again.'));try{await accountRefresh();}catch{}}
+  finally{accountBusy=false;buttons.forEach(b=>b.disabled=false);form.removeAttribute('aria-busy');pw.value='';confirmPw.value='';$('#customerDeletePw').value='';}
+ }
+ form.onsubmit=e=>{e.preventDefault();if(!form.reportValidity())return;const addr=email.value.trim(), pass=pw.value;
+  if(accountMode==='register'&&(pass.length<8||pass!==confirmPw.value)){message('Use at least 8 characters and matching passwords.');return;}
+  void action(async()=>{
+   if(accountMode==='register'){await store.customerRegister(addr,pass);await accountRefresh();message('Verification email requested. Check your inbox and spam.');}
+   else if(accountMode==='reset'){await store.customerReset(addr);mode('signin');message('If the account is eligible, a password reset email will arrive.');}
+   else{await store.customerSignIn(addr,pass);await accountRefresh(true);message('Signed in.');}
+  });
+ };
+ accountPanel.addEventListener('click',e=>{
+  const b=e.target.closest('[data-customer]');if(!b||accountBusy)return;const k=b.dataset.customer;
+  if(k.startsWith('mode-')){mode(k.slice(5));message('');return;}
+  if(k==='show-password'){const show=pw.type==='password';pw.type=show?'text':'password';b.textContent=show?'Hide':'Show';b.setAttribute('aria-pressed',String(show));return;}
+  if(k==='delete'&&(!$('#customerDeletePw').value||!window.confirm('Delete your customer login? Booking records remain. This cannot be undone.'))){message('Deletion cancelled or password missing.');return;}
+  void action(async()=>{
+   if(k==='verify'){await store.customerVerify();message('Verification email requested. Check inbox and spam.');}
+   if(k==='refresh'){const u=await accountRefresh(true);message(u?.emailVerified?'Email verified. You can reserve a session.':'Still waiting for verification. Open the email first.');}
+   if(k==='out'){await store.signOut();await accountRefresh();sessionStorage.removeItem('ss_booking');updateResumeLink();$('#bContact').value='';email.value='';mode('signin');message('Signed out.');}
+   if(k==='delete'){await store.customerDelete($('#customerDeletePw').value);await accountRefresh();$('#bContact').value='';message('Customer login deleted.');}
+  });
  });
- refreshCustomer().catch(()=>{status.textContent='Unable to check account. Use Check verification.';});
+ // Subscribe after app initialization so checkout/thread state exists.
+ setTimeout(()=>{store.onCustomerAuth(()=>{if(!accountBusy)accountRefresh().catch(()=>message('Unable to check your account. Please retry.'));});accountRefresh().catch(()=>message('Unable to check your account. Please retry.'));},0);
+ let lastCheck=0;const checkReturn=()=>{if(state&&!state.listener&&!state.emailVerified&&!accountBusy&&Date.now()-lastCheck>5000){lastCheck=Date.now();accountRefresh(true).catch(()=>message('Could not refresh verification. Please try again.'));}};
+ window.addEventListener('focus',checkReturn);document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkReturn();});
+ mode('signin');
 }
 let bookingBusy = false;
 $('#proceedBtn').onclick = async () => {
@@ -283,23 +323,24 @@ $('#proceedBtn').onclick = async () => {
   if (!$('#bConsent').checked) { $('#bConsent').closest('.consent').classList.add('invalid'); $('#bConsent').closest('.consent').scrollIntoView({ behavior: 'smooth', block: 'center' }); return toast('Please confirm you are 18+ and agree to the Privacy Policy and Terms.'); }
   $('#bConsent').closest('.consent').classList.remove('invalid');
   if (isBot($('#bHp'))) return toast('Your request could not be submitted.');
-  const wait=bookingWait();
-  if(wait) return toast('This browser has reserved 3 sessions in the last hour. Try again in '+wait+' min, or use Check Booking to resume an existing reservation.',6500);
   const btn = $('#proceedBtn'); bookingBusy=true; btn.disabled=true;
   const selected = {...B};
   try {
     if (!await crisisCheck(note)) return;
-    const customer=store.live?await store.customer():null;
-    if(store.live && (!customer?.emailVerified || (isEmail(contact)&&contact.toLowerCase()!==customer.email.toLowerCase()))){accountPanel.scrollIntoView();return toast('Verify your account email first. For email contact, use the same address.');}
+    const customer=store.live?await store.customer(true):null;
+    if(store.live&&!customer?.emailVerified){accountPanel.scrollIntoView();return toast('Sign in and verify your account email before booking.');}
+    if(customer&&isEmail(contact)&&contact.toLowerCase()!==customer.email.toLowerCase()){ $('#bContact').value=customer.email;return fail('Email contact must match your verified account. We have filled it for you; review and try again.',$('#bContact'));}
+    const wait=bookingWait(localStorage,Date.now(),customer?.uid);
+    if(wait)return toast('Three successful reservations for this '+(customer?'account on this browser':'browser')+' in the last hour. Try again in '+wait+' min, or use Check Booking to resume.',6500);
     btn.textContent = 'Reserving your slot…';
     if(customer && isEmail(contact))contact=customer.email;
     const id = 'SB-' + rid(26), now = Date.now(), amount = price(selected.minutes);
     const booking = { id, name, contact, contactType: isEmail(contact) ? 'email' : 'whatsapp', meeting: selected.meeting, mode: selected.meeting === 'inperson' ? 'In Person' : selected.mode, language: selected.language, minutes: selected.minutes, sessionName: durName(selected.minutes), amount, date: selected.date, time: selected.time, topic: selected.topic || 'General Life', note, location: selected.meeting === 'inperson' ? loc : '', status:'new', createdAt:now, consent:consentRecord(), riskFlag:hasRisk(note) };
     if(customer){booking.ownerUid=customer.uid;booking.verifiedEmail=customer.email;}
-    const status = {status:'new', date:booking.date,time:booking.time,minutes:booking.minutes,mode:booking.mode,meeting:booking.meeting,language:booking.language,amount,contactHash:await sha(id+':'+contact),createdAt:now};
+    const status = {status:'new', date:booking.date,time:booking.time,minutes:booking.minutes,mode:booking.mode,meeting:booking.meeting,language:booking.language,amount,contactHash:await sha(id+':'+norm(contact)),createdAt:now};
     if(customer){status.ownerUid=customer.uid;status.expiresAt=now+24*60*60*1000;}
     await store.batch([['create','slotLocks',lockId(booking.date,booking.time),{date:booking.date,time:booking.time,minutes:booking.minutes}],['create','reservationProof',lockId(booking.date,booking.time),{bookingId:id}],['set','bookings',id,booking],['set','bookingStatus',id,status],['set','threads',id,{type:'booking',createdAt:now,...(customer?{ownerUid:customer.uid}:{})}]]);
-    recordBooking();
+    recordBooking(localStorage,Date.now(),customer?.uid);
     sessionStorage.setItem('ss_booking', JSON.stringify({...booking, note:'', location:'', contact:''}));
     resetCheckoutDraft(id);
     sendBookingEmails(booking);
@@ -307,12 +348,13 @@ $('#proceedBtn').onclick = async () => {
     location.hash = 'pay';
   } catch (err) {
     recordDiagnostic('booking');
-    toast(err.message === 'already-exists' || err.code === 'already-exists' ? 'That time is no longer available. Please select another slot.' : err.code === 'permission-denied' ? 'Could not reserve this time. Availability or booking permissions may have changed. Choose another time or contact the listener.' : 'Could not reserve the slot. Check your connection and try again.', 6500); B.time=''; updateSummary(); renderSlots();
+    toast(err.message === 'already-exists' || err.code === 'already-exists' ? 'That time is no longer available. Please select another slot.' : err.code === 'permission-denied' ? 'The database refused this reservation. Verify your account; if already verified, contact the listener. No reservation was created.' : 'Could not reserve the slot. Check your connection and try again.', 6500); B.time=''; updateSummary(); renderSlots();
   } finally { bookingBusy=false; btn.disabled = false; btn.textContent = t('book.proceed'); }
 };
 
 /* ---------- email (EmailJS) ---------- */
 async function sendEmail(templateId, params) {
+  if(store.preview)return false;
   const e = CONFIG.emailjs;
   if (!e.publicKey || !e.serviceId || !templateId) { console.info('[email not configured]'); return false; }
   try {
@@ -352,6 +394,7 @@ async function refreshCheckout(){
   const token=++checkoutRequest, b=curBooking(); checkoutReady=false;
   $('#payLoadingText').textContent='Checking the latest booking status…'; $('#payLoading').hidden=!b; $('#payMain').hidden=true; $('#payEmpty').hidden=!!b;
   if(!b)return;
+  if(store.preview){$('#payLoadingText').textContent='Preview only. Do not send payment; production data is unchanged.';return;}
   if(draftId!==b.id)resetCheckoutDraft(b.id);
   try {
     const status=await store.getFresh('bookingStatus',b.id);
@@ -367,7 +410,7 @@ async function refreshCheckout(){
     $('#payLoading').hidden=true; renderPay();
   } catch(e) {
     if(token!==checkoutRequest)return;
-    $('#payLoading').hidden=false; $('#payLoadingText').textContent='Could not verify the current booking status. Please retry or use Check Booking before sending money.';
+    $('#payLoading').hidden=false; $('#payLoadingText').textContent=e.code==='permission-denied'?'Sign in to the same verified customer account before resuming payment. Do not send money until the booking is verified.':'Could not verify the current booking status. Please retry or use Check Booking before sending money.';
   }
 }
 $('#retryCheckout').onclick=refreshCheckout;
@@ -437,7 +480,7 @@ const dz = $('#dropZone');
 ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
 dz.addEventListener('drop', e => handleShot(e.dataTransfer.files[0]));
 $('#payConfirm').onclick = async () => {
-  const b = curBooking(); if (!b || !checkoutReady || b.paymentSubmitted || P.submitting || !methodAllowed(P.method,b)) return;
+  const b = curBooking(); if (store.preview || !b || !checkoutReady || b.paymentSubmitted || P.submitting || !methodAllowed(P.method,b)) return;
   const utr = P.method==='cash'?'CASH':$('#utrInput').value.trim();
   if (!validPaymentReference(P.method,utr,b.meeting)) return showUtrError(P.method==='upi'?'Enter the 12-digit UPI bank reference (RRN).':'Enter a valid bank reference, including at least one digit.');
   clearUtrError(); P.submitting=true;
@@ -458,8 +501,8 @@ $('#checkForm').onsubmit = async e => {
   const id = $('#chkId').value.trim().toUpperCase(), contact = $('#chkContact').value.trim(), out = $('#chkResult');
   if(!/^SB-[A-HJ-NP-Z2-9]{26}$/.test(id)){out.textContent='For your privacy, older booking IDs require listener assistance. Contact SafeSpace privately.';return;}
   out.innerHTML = '<p class="muted small">Looking up…</p>';
-  let s = null; try { s = await store.getFresh('bookingStatus', id); } catch (err) { console.error(err); }
-  if (!s || s.contactHash !== await sha(id + ':' + contact)) { out.innerHTML = '<div class="status-card">No booking found with those details. Check the Booking ID and the email or phone you used.</div>'; return; }
+  let s = null; try { s = await store.getFresh('bookingStatus', id); } catch (err) { if(err.code==='permission-denied'){out.textContent='Booking unavailable. For a new booking, sign in to the verified account used to reserve it and check again.';return;} }
+  if (!s || (s.contactHash !== await sha(id + ':' + norm(contact)) && s.contactHash !== await sha(id + ':' + contact))) { out.innerHTML = '<div class="status-card">No booking found with those details. Check the Booking ID and the email or phone you used.</div>'; return; }
   out.innerHTML = `<div class="status-card">${badge(s.status,true)}<dl><dt>Date</dt><dd>${fmtDate(s.date)}</dd><dt>Time</dt><dd>${esc(s.time)} IST</dd><dt>Session</dt><dd>${s.minutes} min · ${esc(s.mode)}</dd><dt>Language</dt><dd>${esc(LANG_NAMES[s.language] || s.language)}</dd></dl>
     ${s.status==='new'?'<p class="small">Payment has not been submitted. If you have already transferred money, use your existing receipt; do not pay again.</p><button id="resumePayment" class="btn btn-primary btn-sm" type="button">Resume payment</button>':''}
     ${s.refundRecorded?'<p class="small">Listener recorded a full refund. Check your original payment account.</p>':''}
@@ -490,7 +533,7 @@ $('#replyForm').onsubmit = async e => {
   const code = $('#replyCode').value.trim().toUpperCase(), box = $('#replyThread');
   if(!/^(SB|SS)-[A-HJ-NP-Z2-9]{26}$/.test(code)){ box.textContent='For your privacy, older codes require listener assistance. Contact SafeSpace privately.'; return; }
   replyUnsub?.();
-  let th = null; try { th = await store.get('threads', code); } catch (err) { console.error(err); }
+  let th = null; try { th = await store.get('threads', code); } catch (err) { if(err.code==='permission-denied'){box.textContent='Conversation unavailable. For a new booking, sign in to the verified customer account first.';return;} }
   if (!th) { box.innerHTML = '<div class="status-card">No conversation found for that code.</div>'; return; }
   box.innerHTML = `<div class="thread" id="vThread"></div><div class="am-reply" style="padding:12px 0 0;border:0"><textarea id="vMsg" maxlength="3000" placeholder="Write a reply…"></textarea><button class="btn btn-primary btn-sm" id="vSend" type="button">Send</button></div>`;
   replyUnsub = store.listen(`threads/${code}/messages`, rows => {

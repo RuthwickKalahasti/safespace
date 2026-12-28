@@ -127,3 +127,10 @@ assert.equal(refundOps('fixture',rb,rs,payment,null,lock,{bookingId:'fixture'}).
 assert.throws(()=>refundOps('fixture',rb,rs,payment,{},lock,{bookingId:'fixture'}),/eligible/);
 assert.throws(()=>refundOps('fixture',rb,rs,payment,null,lock,{bookingId:'other'}),/ownership/);
 console.log('PASS manual full-refund record guards');
+
+// New per-customer successful-reservation limiter is local UX, not server authentication.
+const isolated=new Map(), scopedStorage={getItem:k=>isolated.get(k),setItem:(k,v)=>isolated.set(k,v)};
+for(let i=0;i<3;i++)recordBooking(scopedStorage,base+i,'customer-A');
+assert.equal(bookingWait(scopedStorage,base+1000,'customer-A'),60);
+assert.equal(bookingWait(scopedStorage,base+1000,'customer-B'),0);
+console.log('PASS customer-scoped successful reservation cooldown');

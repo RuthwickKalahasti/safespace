@@ -186,16 +186,33 @@
 
     <div class="card pad-lg">
       <h2 class="step-h"><span class="step-n">4</span><span data-i18n="book.s4">Your details</span></h2>
+      <section class="card pad account-panel" id="customerAccount" hidden aria-labelledby="customerHeading">
+        <h3 id="customerHeading">Your SafeSpace account</h3>
+        <p class="small muted">Verify your email before reserving a session. WhatsApp contact is optional.</p>
+        <p id="previewAccountNotice" class="small muted" hidden>Preview only: account changes and new bookings are disabled. Sign in with an existing test account to inspect the layout.</p>
+        <div id="customerSignedOut">
+          <div class="account-tabs" role="group" aria-label="Account action">
+            <button class="btn btn-outline btn-sm" type="button" data-customer="mode-signin" aria-pressed="true">Sign in</button>
+            <button class="btn btn-outline btn-sm" type="button" data-customer="mode-register" aria-pressed="false">Create account</button>
+          </div>
+          <form id="customerForm" class="account-fields">
+            <label class="field"><span>Email address</span><input id="customerEmail" type="email" autocomplete="username" maxlength="200" required></label>
+            <label class="field" id="customerPasswordField"><span>Password</span><div class="account-password"><input id="customerPw" type="password" autocomplete="current-password" required><button class="btn btn-ghost btn-sm" type="button" data-customer="show-password" aria-pressed="false">Show</button></div></label>
+            <label class="field" id="customerConfirmField" hidden><span>Confirm password (8+ characters)</span><input id="customerConfirm" type="password" autocomplete="new-password"></label>
+            <button class="btn btn-primary" type="submit" id="customerSubmit">Sign in</button>
+          </form>
+          <button class="btn btn-ghost btn-sm" type="button" data-customer="mode-reset" id="customerForgot">Forgot password?</button>
+        </div>
+        <div id="customerSignedIn" hidden>
+          <p id="customerIdentity" class="account-identity"></p>
+          <div id="customerPending" hidden><p class="small">Open the verification email, then return here. If it is not in your inbox, check spam.</p><div class="am-actions"><button class="btn btn-primary btn-sm" type="button" data-customer="refresh">I've verified my email</button><button class="btn btn-outline btn-sm" type="button" data-customer="verify">Resend email</button></div></div>
+          <div class="am-actions"><button class="btn btn-outline btn-sm" type="button" data-customer="out">Sign out / switch account</button></div>
+          <details id="customerSettings"><summary>Account settings</summary><p class="small">Deleting your login does not delete booking records. Request record deletion before removing your account.</p><label class="field"><span>Confirm current password</span><input id="customerDeletePw" type="password" autocomplete="current-password"></label><button class="btn btn-outline btn-sm" type="button" data-customer="delete">Delete my customer login</button></details>
+        </div>
+        <p class="small" id="customerState" role="status" aria-live="polite"></p>
+      </section>
       <div class="two booking-contacts">
         <label class="field"><span>Name or alias</span><input id="bName" maxlength="100" autocomplete="name" placeholder="Any name you're comfortable with"></label>
-        <section class="card pad" id="customerAccount" hidden>
-          <h3>Verify your customer email</h3><p class="small muted">New reservations require a verified email account. You can still choose WhatsApp as your contact method. Older booking codes remain usable.</p>
-          <label class="field"><span>Account email</span><input id="customerEmail" type="email" autocomplete="username" maxlength="200"></label>
-          <label class="field"><span>Password</span><input id="customerPw" type="password" autocomplete="current-password" minlength="8"></label>
-          <div class="am-actions"><button class="btn btn-outline btn-sm" type="button" data-customer="register">Create account</button><button class="btn btn-primary btn-sm" type="button" data-customer="signin">Sign in</button><button class="btn btn-ghost btn-sm" type="button" data-customer="verify">Resend verification</button><button class="btn btn-ghost btn-sm" type="button" data-customer="refresh">Check verification</button><button class="btn btn-ghost btn-sm" type="button" data-customer="reset">Reset password</button><button class="btn btn-ghost btn-sm" type="button" data-customer="out">Sign out</button></div>
-          <p class="small" id="customerState" role="status"></p>
-          <button class="btn btn-ghost btn-sm" type="button" data-customer="delete">Delete customer login</button>
-        </section>
         <label class="field"><span>Email or WhatsApp number</span><input id="bContact" maxlength="200" autocomplete="email" placeholder="you@example.com or +91 98xxxxxxxx"><small class="muted">Keep your booking ID. Email confirmation is available only when email delivery is configured.</small></label>
       </div>
       <div class="field"><span>Topic</span><div class="pills" id="bookTopic"></div></div>
@@ -360,6 +377,7 @@
   <div class="grid-2 section">
     <div class="card pad-lg" id="check">
       <h2 class="h3" data-i18n="nav.check">Check Booking</h2>
+      <p class="small muted">For new bookings, <a href="#account">sign in to the same verified customer account</a> before checking. Older booking codes still work without an account.</p>
       <form id="checkForm">
         <label class="field"><span>Booking ID</span><input id="chkId" placeholder="SB-… (private booking code)" maxlength="40" autocomplete="off" required></label>
         <p class="small muted">For newer bookings, first sign in to your verified customer account under <a href="#book">Book a Session</a>. Older codes still use the contact check.</p><label class="field"><span>Email or phone used while booking</span><input id="chkContact" maxlength="200" required></label>
@@ -369,6 +387,7 @@
     </div>
     <div class="card pad-lg">
       <h2 class="h3">View replies</h2>
+      <p class="small muted">For replies about new bookings, <a href="#account">sign in to your customer account</a> first.</p>
       <form id="replyForm">
         <label class="field"><span>Reference Code or Booking ID</span><input id="replyCode" placeholder="SS-… or SB-…" maxlength="40" autocomplete="off" required></label>
         <button class="btn btn-outline" type="submit">Open conversation</button>
